@@ -1,28 +1,28 @@
--- Example.lua : full usage example for ZemWare UI
+-- Example.lua : full usage example for ZenWare UI
 
 -- Load from GitHub (executor):
-local ZemWare = loadstring(game:HttpGet("https://raw.githubusercontent.com/Gustavolp08/ZemWareUI/main/ZemWareUI.lua"))()
+local ZenWare = loadstring(game:HttpGet("https://raw.githubusercontent.com/Gustavolp08/ZenWareUI/main/ZenWareUI.lua"))()
 -- Roblox Studio (ModuleScript): use this line INSTEAD of the one above
--- local ZemWare = require(script.Parent.ZemWareUI)
+-- local ZenWare = require(script.Parent.ZenWareUI)
 
 local RunService = game:GetService("RunService")
 
 -- loading screen: call Set() between your real loading steps.
 -- The task.wait() lines only exist so you can see it in this example.
--- FILL: id of the ZemWare logo. Upload the PNG at create.roblox.com
+-- FILL: id of the ZenWare logo. Upload the PNG at create.roblox.com
 -- (Creations > Development Items > Decals) and paste the number here.
 -- While it is nil, the loader draws a "Z" instead.
-local ZEMWARE_LOGO = nil
+local ZENWARE_LOGO = nil
 
-local loader = ZemWare:CreateLoader({ Title = "ZemWare", Logo = ZEMWARE_LOGO })
+local loader = ZenWare:CreateLoader({ Title = "ZenWare", Logo = ZENWARE_LOGO })
 loader:Set(0.3, "loading modules...")
 task.wait(0.5)
 loader:Set(0.7, "building interface...")
 task.wait(0.5)
 loader:Finish("ready")
 
-local Window = ZemWare:CreateWindow({
-	Title = "ZEMWARE",
+local Window = ZenWare:CreateWindow({
+	Title = "ZENWARE",
 	SubTitle = "example",
 	Theme = "Midnight", -- "Midnight" | "Lime" | "Violet" | "Dark+" | "White" | "Demon"
 	ToggleKey = Enum.KeyCode.RightShift,
@@ -39,7 +39,7 @@ Controls:AddLabel("Basic elements of the library.")
 Controls:AddButton({
 	Name = "Notify me",
 	Callback = function()
-		ZemWare:Notify({ Title = "Hello", Content = "Button clicked successfully.", Type = "Info", Duration = 4 })
+		ZenWare:Notify({ Title = "Hello", Content = "Button clicked successfully.", Type = "Info", Duration = 4 })
 	end,
 })
 Controls:AddToggle({
@@ -109,32 +109,32 @@ local Look = Main:AddSection("Appearance", "Left")
 local accentPicker
 Look:AddDropdown({
 	Name = "Theme",
-	Options = ZemWare.ThemeOrder, -- Midnight | Lime | Violet | Dark+ | White | Demon
-	Default = ZemWare.CurrentTheme,
+	Options = ZenWare.ThemeOrder, -- Midnight | Lime | Violet | Dark+ | White | Demon
+	Default = ZenWare.CurrentTheme,
 	Callback = function(name)
-		ZemWare:SetTheme(name)
-		accentPicker:Set(ZemWare:GetAccent(), true) -- keep the picker in sync
+		ZenWare:SetTheme(name)
+		accentPicker:Set(ZenWare:GetAccent(), true) -- keep the picker in sync
 	end,
 })
 accentPicker = Look:AddColorPicker({
 	Name = "Main color (accent)",
-	Default = ZemWare:GetAccent(),
+	Default = ZenWare:GetAccent(),
 	Callback = function(color)
-		ZemWare:SetAccent(color)
+		ZenWare:SetAccent(color)
 	end,
 })
 Look:AddButton({
 	Name = "Reset main color",
 	Callback = function()
-		ZemWare:ResetAccent()
-		accentPicker:Set(ZemWare:GetAccent(), true)
+		ZenWare:ResetAccent()
+		accentPicker:Set(ZenWare:GetAccent(), true)
 	end,
 })
 Look:AddToggle({
 	Name = "Rainbow top bar",
 	Default = false,
 	Callback = function(on)
-		ZemWare:SetRainbow(on)
+		ZenWare:SetRainbow(on)
 	end,
 })
 Look:AddSlider({
@@ -144,7 +144,7 @@ Look:AddSlider({
 	Default = 0.25,
 	Increment = 0.05,
 	Callback = function(v)
-		ZemWare.RainbowSpeed = v
+		ZenWare.RainbowSpeed = v
 	end,
 })
 
@@ -200,8 +200,8 @@ feed = RunService.Heartbeat:Connect(function(dt)
 	acc = acc + dt
 	if acc >= 0.25 then
 		acc = 0
-		fpsGraph:Push(ZemWare.FPS)
-		pingGraph:Push(ZemWare.Ping)
+		fpsGraph:Push(ZenWare.FPS)
+		pingGraph:Push(ZenWare.Ping)
 	end
 end)
 
@@ -209,9 +209,9 @@ end)
 Window:AddCategory("Misc")
 Window:AddSettingsTab()
 
-ZemWare:Notify({
-	Title = "ZemWare UI " .. ZemWare.Version,
-	Content = ZemWare.IsTouch and "Loaded. Use the chip button to open the menu."
+ZenWare:Notify({
+	Title = "ZenWare UI " .. ZenWare.Version,
+	Content = ZenWare.IsTouch and "Loaded. Use the chip button to open the menu."
 		or "Loaded. Press RightShift to show/hide the menu.",
 	Type = "Success",
 })
