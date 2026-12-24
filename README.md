@@ -1,8 +1,8 @@
-# ZenWare UI
+# ZenWare UI V2
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-1.1.0-22a3ff)
+![version](https://img.shields.io/badge/version-2.1.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -12,10 +12,12 @@ UI library for Roblox (Luau), for PC and mobile.
 ## Features
 
 - Animated loading screen: logo pop-in, breathing, blink and pulse on finish
-- Smooth open, tab switch and control animations
+- Unfold and fold menu animation, tab switch and control animations
+- Logo slot (menu, watermark, open button): `ZenWare.Logo = id`
+- Loading sound (`Sound = id`) and optional end-of-year fireworks (`Festive = true` or `ZenWare:Fireworks(seconds)`)
 - Two-column sections, sidebar categories, element search
 - Touch support: bottom tabs on narrow screens, swipes scroll without moving sliders, on-screen keybind buttons, floating open button
-- Themes: `Midnight` (default), `Lime`, `Violet`, `Dark+`, `White`, `Demon`, plus custom themes and accent color
+- Themes: `Zen` (default), `Midnight`, `Lime`, `Violet`, `Dark+`, `White`, `Demon`, plus custom themes and accent color
 - Notifications, watermark (FPS / ping), live graphs, 3D avatar viewer, ready-made settings tab
 
 ## Install
@@ -54,9 +56,9 @@ A full example with every element is in [`Example.lua`](Example.lua). The menu k
 
 ## Loading screen
 
-`CreateLoader({ Title, Subtitle, Text, Logo, Background, Accent, Fullscreen })` returns `:Set(0..1, text)`, `:Fail(text)`, `:Finish(text)` and `:Destroy()`.
+`CreateLoader({ Title, VersionTag, Subtitle, Text, Message, Sound, Volume, Festive, FestiveTime, Background, Accent, Fullscreen })` returns `:Set(0..1, text)`, `:Fail(text)`, `:Finish(text)` and `:Destroy()`.
 
-`Logo` takes a Roblox asset id. Upload `assets/logo.png` as a Decal on [Creator Hub](https://create.roblox.com) and pass its number.
+The loading screen draws a "Z". To use an image instead, follow the commented block `TROCAR O "Z" PELA LOGO` inside `CreateLoader`.
 
 ## Window
 
@@ -64,7 +66,7 @@ A full example with every element is in [`Example.lua`](Example.lua). The menu k
 
 Methods: `AddCategory`, `AddTab`, `AddSettingsTab`, `SelectTab`, `Filter`, `Toggle`, `SetScale`, `Notify`, `Destroy`.
 
-Library: `CreateLoader`, `CreateWindow`, `Notify`, `SetTheme`, `RegisterTheme`, `SetAccent`, `ResetAccent`, `GetAccent`, `SetRainbow`, `CreateWatermark`, `SetWatermarkVisible`, `Unload`.
+Library: `CreateLoader`, `Fireworks`, `CreateWindow`, `Notify`, `SetTheme`, `RegisterTheme`, `SetAccent`, `ResetAccent`, `GetAccent`, `SetRainbow`, `CreateWatermark`, `SetWatermarkVisible`, `Unload`.
 
 ## Elements
 

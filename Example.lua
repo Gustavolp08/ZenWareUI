@@ -7,24 +7,33 @@ local ZenWare = loadstring(game:HttpGet("https://raw.githubusercontent.com/Gusta
 
 local RunService = game:GetService("RunService")
 
+---------------------------------------------------------------- your settings
+local LOGO_ID = 0 -- FILL: decal or image id for menu, watermark and open button (0 = shows a "Z")
+local LOADING_SOUND_ID = 0 -- FILL: audio id played by the loading screen (0 = silent)
+local FESTA_FIM_DE_ANO = true -- fireworks during the loading screen
+
+ZenWare.Logo = LOGO_ID
+
 -- loading screen: call Set() between your real loading steps.
 -- The task.wait() lines only exist so you can see it in this example.
--- FILL: id of the ZenWare logo. Upload the PNG at create.roblox.com
--- (Creations > Development Items > Decals) and paste the number here.
--- While it is nil, the loader draws a "Z" instead.
-local ZENWARE_LOGO = nil
-
-local loader = ZenWare:CreateLoader({ Title = "ZenWare", Logo = ZENWARE_LOGO })
+local loader = ZenWare:CreateLoader({
+	Title = "ZenWare",
+	VersionTag = "V2",
+	Subtitle = FESTA_FIM_DE_ANO and "Boas festas e um feliz 2027!" or nil,
+	Message = "thanks for the support, boss",
+	Sound = LOADING_SOUND_ID,
+	Festive = FESTA_FIM_DE_ANO,
+})
 loader:Set(0.3, "loading modules...")
-task.wait(0.5)
+task.wait(1.2)
 loader:Set(0.7, "building interface...")
-task.wait(0.5)
+task.wait(1.2)
 loader:Finish("ready")
 
 local Window = ZenWare:CreateWindow({
-	Title = "ZENWARE",
+	Title = "ZenWare V2",
 	SubTitle = "example",
-	Theme = "Midnight", -- "Midnight" | "Lime" | "Violet" | "Dark+" | "White" | "Demon"
+	Theme = "Zen", -- "Zen" | "Midnight" | "Lime" | "Violet" | "Dark+" | "White" | "Demon"
 	ToggleKey = Enum.KeyCode.RightShift,
 	-- Accent = Color3.fromRGB(0, 200, 120), -- optional: custom main color
 	-- Rainbow = true,                       -- optional: animated rainbow top bar
@@ -109,7 +118,7 @@ local Look = Main:AddSection("Appearance", "Left")
 local accentPicker
 Look:AddDropdown({
 	Name = "Theme",
-	Options = ZenWare.ThemeOrder, -- Midnight | Lime | Violet | Dark+ | White | Demon
+	Options = ZenWare.ThemeOrder, -- Zen | Midnight | Lime | Violet | Dark+ | White | Demon
 	Default = ZenWare.CurrentTheme,
 	Callback = function(name)
 		ZenWare:SetTheme(name)

@@ -1,5 +1,5 @@
 --[[
-    ZenWare UI  v1.1.0
+    ZenWare UI  v2.1.0
     UI library for Roblox (Luau), PC and mobile
     by gustaaav0 - github.com/Gustavolp08/ZenWareUI
 
@@ -25,13 +25,17 @@ local Stats = game:GetService("Stats")
 
 local LocalPlayer = Players.LocalPlayer
 
+local FONT = Enum.Font.GothamMedium
+local FONT_BOLD = Enum.Font.GothamBold
+
 local Lib = {
-	Version = "1.1.0",
+	Version = "2.1.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
 	Ping = 0,
-	CurrentTheme = "Midnight",
+	CurrentTheme = "Zen",
+	Logo = nil, -- decal or image id, used by menu, watermark, loader and open button
 }
 
 ---------------------------------------------------------------------------
@@ -42,7 +46,23 @@ local function rgb(r, g, b)
 end
 
 Lib.Themes = {
-	-- deep navy with an electric blue accent (default)
+	-- calm warm yellow on the logo's background (default)
+	Zen = {
+		Background = rgb(20, 20, 25),
+		Surface = rgb(25, 25, 31),
+		SurfaceAlt = rgb(33, 33, 40),
+		Hover = rgb(43, 43, 52),
+		Stroke = rgb(50, 50, 60),
+		Accent = rgb(236, 201, 110),
+		AccentDark = rgb(116, 95, 46),
+		Text = rgb(236, 234, 228),
+		SubText = rgb(140, 138, 148),
+		OnAccent = rgb(32, 26, 10),
+		Success = rgb(134, 204, 140),
+		Warning = rgb(240, 170, 80),
+		Error = rgb(232, 98, 98),
+	},
+	-- deep navy with an electric blue accent
 	Midnight = {
 		Background = rgb(8, 11, 18),
 		Surface = rgb(13, 17, 27),
@@ -140,7 +160,7 @@ Lib.Themes = {
 		Error = rgb(255, 70, 70),
 	},
 }
-Lib.ThemeOrder = { "Midnight", "Lime", "Violet", "Dark+", "White", "Demon" }
+Lib.ThemeOrder = { "Zen", "Midnight", "Lime", "Violet", "Dark+", "White", "Demon" }
 
 local function TH()
 	return Lib.Active
@@ -235,7 +255,7 @@ end
 
 function Lib:RegisterTheme(name, overrides, base)
 	local t = {}
-	for k, v in pairs(Lib.Themes[base or "Midnight"]) do
+	for k, v in pairs(Lib.Themes[base or "Zen"]) do
 		t[k] = v
 	end
 	for k, v in pairs(overrides or {}) do
@@ -366,7 +386,6 @@ local M = {
 	Text = 13,
 	Head = TOUCH and 18 or 16, -- caption above a control
 }
-local FONT = Enum.Font.Code
 
 local DRAG_SLOP = 8
 
@@ -658,6 +677,33 @@ local function doubleBorder(frame)
 	stroke(inner)
 end
 
+-- accepts a decal id, an image id or a full asset string; nil when unset
+local function assetImage(id)
+	if type(id) == "number" and id > 0 then
+		return "rbxthumb://type=Asset&id=" .. id .. "&w=420&h=420"
+	end
+	if type(id) == "string" and id ~= "" then
+		return id
+	end
+	return nil
+end
+
+-- the logo, or the first letter of the name while there is no id
+local function logoSlot(parent, id, name, props)
+	local image = assetImage(id or Lib.Logo)
+	props.BackgroundTransparency = 1
+	props.Parent = parent
+	if image then
+		props.Image = image
+		props.ScaleType = Enum.ScaleType.Fit
+		return new("ImageLabel", props)
+	end
+	props.Text = string.upper(string.sub(name or "Z", 1, 1))
+	props.Font = FONT_BOLD
+	props.TextScaled = true
+	return new("TextLabel", props, { TextColor3 = "Accent" })
+end
+
 ---------------------------------------------------------------------------
 -- WATERMARK
 ---------------------------------------------------------------------------
@@ -673,7 +719,7 @@ function Lib:CreateWatermark(o)
 		Name = "Watermark",
 		Position = o.Position or (TOUCH and UDim2.new(0.5, 0, 0, 4) or UDim2.fromOffset(120, 8)),
 		AnchorPoint = (not o.Position and TOUCH) and Vector2.new(0.5, 0) or Vector2.new(0, 0),
-		Size = UDim2.fromOffset(120, 26),
+		Size = UDim2.fromOffset(150, 30),
 		BorderSizePixel = 0,
 		Active = true,
 		ClipsDescendants = true,
@@ -681,11 +727,15 @@ function Lib:CreateWatermark(o)
 	}, { BackgroundColor3 = "Surface" })
 	doubleBorder(frame)
 	makeBar(frame, UDim2.new(1, -4, 0, 1), true).Position = UDim2.fromOffset(2, 2)
+	logoSlot(frame, o.Logo, o.Title, {
+		Size = UDim2.fromOffset(22, 22),
+		Position = UDim2.fromOffset(5, 4),
+	})
 	local txt = new("TextLabel", {
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 1, 0),
-		Position = UDim2.fromOffset(0, 1),
-		Font = Enum.Font.Code,
+		Size = UDim2.new(1, -28, 1, 0),
+		Position = UDim2.fromOffset(27, 1),
+		Font = FONT,
 		TextSize = 13,
 		RichText = true,
 		Text = "",
@@ -694,7 +744,7 @@ function Lib:CreateWatermark(o)
 	}, { TextColor3 = "Text" })
 	-- the frame grows/shrinks with the text
 	txt:GetPropertyChangedSignal("TextBounds"):Connect(function()
-		frame.Size = UDim2.fromOffset(math.ceil(txt.TextBounds.X) + 22, 26)
+		frame.Size = UDim2.fromOffset(math.ceil(txt.TextBounds.X) + 40, 30)
 	end)
 	draggable(frame, frame)
 
@@ -885,11 +935,152 @@ function Lib:Notify(o)
 end
 
 ---------------------------------------------------------------------------
+-- FIREWORKS (optional, end of year)
+--   ZenWare:Fireworks(6)   -- seconds; never blocks clicks or taps
+---------------------------------------------------------------------------
+function Lib:Fireworks(duration)
+	duration = duration or 5
+	if Lib._fireworks then
+		Lib._fireworks()
+	end
+	local gui = makeGui("Fireworks", 2100, true)
+	local sky = gui.AbsoluteSize
+	if sky.X <= 0 then
+		local cam = workspace.CurrentCamera
+		sky = cam and cam.ViewportSize or Vector2.new(1280, 720)
+	end
+	local colors = {
+		rgb(255, 214, 102), rgb(255, 80, 90), rgb(80, 190, 255), rgb(110, 240, 140),
+		rgb(215, 120, 255), rgb(255, 140, 60), rgb(255, 105, 200), rgb(80, 240, 230),
+	}
+	-- particle budget keeps phones smooth
+	local MAX_SPARKS = TOUCH and 260 or 620
+	local random = Random.new()
+	local rockets, sparks = {}, {}
+	local elapsed, nextShot, conn = 0, 0, nil
+
+	local function dot(size, color)
+		local f = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(size, size),
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			Parent = gui,
+		})
+		new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = f })
+		return f
+	end
+
+	local function stop()
+		if conn then
+			conn:Disconnect()
+			conn = nil
+			Lib._fireworks = nil
+			gui:Destroy()
+		end
+	end
+
+	local function pick()
+		return colors[random:NextInteger(1, #colors)]
+	end
+
+	local function spark(x, y, angle, speed, color)
+		if #sparks >= MAX_SPARKS then
+			return
+		end
+		table.insert(sparks, {
+			f = dot(random:NextInteger(3, 6), color),
+			x = x, y = y,
+			vx = math.cos(angle) * speed,
+			vy = math.sin(angle) * speed,
+			age = 0,
+			life = random:NextNumber(0.9, 1.7),
+		})
+	end
+
+	-- three looks: rainbow sphere, two colored rings, scattered confetti burst
+	local function burst(x, y, color)
+		local n = TOUCH and 28 or 46
+		local style = random:NextInteger(1, 3)
+		local second = pick()
+		for i = 1, n do
+			local angle = (i / n) * math.pi * 2
+			if style == 1 then
+				spark(x, y, angle, random:NextNumber(110, 280), pick())
+			elseif style == 2 then
+				local outer = i % 2 == 0
+				spark(x, y, angle, outer and 260 or 140, outer and color or second)
+			else
+				spark(x, y, random:NextNumber(0, math.pi * 2), random:NextNumber(40, 300), i % 3 == 0 and second or color)
+			end
+		end
+	end
+
+	local function launch()
+		local color = pick()
+		table.insert(rockets, {
+			f = dot(5, color),
+			color = color,
+			x = random:NextNumber(sky.X * 0.08, sky.X * 0.92),
+			y = sky.Y,
+			speed = sky.Y * random:NextNumber(1.3, 1.9),
+			target = random:NextNumber(sky.Y * 0.08, sky.Y * 0.55),
+		})
+	end
+
+	-- opening volley: explosions already on screen in the first moment
+	for _ = 1, (TOUCH and 3 or 5) do
+		burst(random:NextNumber(sky.X * 0.1, sky.X * 0.9), random:NextNumber(sky.Y * 0.1, sky.Y * 0.5), pick())
+	end
+
+	conn = RunService.RenderStepped:Connect(function(dt)
+		dt = math.min(dt, 0.05)
+		elapsed = elapsed + dt
+		if elapsed < duration and elapsed >= nextShot then
+			nextShot = elapsed + random:NextNumber(0.14, 0.3)
+			for _ = 1, random:NextInteger(1, TOUCH and 2 or 3) do
+				launch()
+			end
+		end
+		for i = #rockets, 1, -1 do
+			local r = rockets[i]
+			r.y = r.y - r.speed * dt
+			r.f.Position = UDim2.fromOffset(r.x, r.y)
+			if r.y <= r.target then
+				r.f:Destroy()
+				table.remove(rockets, i)
+				burst(r.x, r.target, r.color)
+			end
+		end
+		for i = #sparks, 1, -1 do
+			local k = sparks[i]
+			k.age = k.age + dt
+			if k.age >= k.life then
+				k.f:Destroy()
+				table.remove(sparks, i)
+			else
+				local drag = 1 - 1.6 * dt
+				k.vx, k.vy = k.vx * drag, k.vy * drag + 130 * dt
+				k.x, k.y = k.x + k.vx * dt, k.y + k.vy * dt
+				k.f.Position = UDim2.fromOffset(k.x, k.y)
+				k.f.BackgroundTransparency = (k.age / k.life) ^ 2
+			end
+		end
+		if elapsed >= duration and #rockets == 0 and #sparks == 0 then
+			stop()
+		end
+	end)
+	Lib._fireworks = stop
+	return stop
+end
+
+---------------------------------------------------------------------------
 -- LOADING SCREEN
 --   local loader = ZenWare:CreateLoader({ Title = "ZenWare", Logo = id })
 --   loader:Set(0.5, "loading config...")   -- 0..1
 --   loader:Finish()                        -- yields until it is gone
--- Options: Title, Subtitle, Text, Logo (number or asset string),
+-- Options: Title, VersionTag, Subtitle, Text,
+--          Sound (audio id), Volume, Festive (fireworks), Message,
 --          Background, Accent, Fullscreen (default true)
 -- Colors are fixed (brand colors), they do not follow the menu theme.
 ---------------------------------------------------------------------------
@@ -899,7 +1090,7 @@ function Lib:CreateLoader(o)
 		Lib._loader:Destroy()
 	end
 	local bg = o.Background or rgb(20, 20, 25) -- ZenWare logo background
-	local accent = o.Accent or rgb(255, 255, 255)
+	local accent = o.Accent or Lib.Themes.Zen.Accent
 	local dim = rgb(132, 132, 142)
 	local line = rgb(44, 44, 52)
 	local full = o.Fullscreen ~= false
@@ -922,7 +1113,7 @@ function Lib:CreateLoader(o)
 	local back = fadable(new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = full and UDim2.fromScale(1, 1) or UDim2.fromOffset(300, 300),
+		Size = full and UDim2.fromScale(1, 1) or UDim2.fromOffset(360, 380),
 		BackgroundColor3 = bg,
 		BorderSizePixel = 0,
 		Active = true, -- blocks taps to the game while loading
@@ -932,17 +1123,37 @@ function Lib:CreateLoader(o)
 		corner(back, 6)
 	end
 
+	-- slow motes drifting upward behind everything
+	local motes = {}
+	for i = 1, (TOUCH and 12 or 22) do
+		local size = 2 + i % 3
+		local m = new("Frame", {
+			Size = UDim2.fromOffset(size, size),
+			Position = UDim2.fromScale((i * 0.618) % 1, (i * 0.377) % 1),
+			BackgroundColor3 = accent,
+			BorderSizePixel = 0,
+			Parent = back,
+		})
+		new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = m })
+		fadable(m, "BackgroundTransparency", 0.55 + (i % 4) * 0.1)
+		table.insert(motes, { f = m, x = (i * 0.618) % 1, y = (i * 0.377) % 1, speed = 0.02 + (i % 5) * 0.008 })
+	end
+
 	local content = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(260, 270),
+		Size = UDim2.fromOffset(320, 362),
 		BackgroundTransparency = 1,
 		Parent = back,
 	})
 	local scale = new("UIScale", { Scale = 0.94, Parent = content })
 	-- short landscape phones
 	local areaY = gui.AbsoluteSize.Y
-	local fit = (areaY > 0 and areaY < 290) and areaY / 290 or 1
+	local areaX = gui.AbsoluteSize.X
+	local fit = 1
+	if areaY > 0 then
+		fit = math.min(1, areaY / 376, areaX / 340)
+	end
 
 	local function circle(parent, size)
 		local f = new("Frame", {
@@ -973,35 +1184,35 @@ function Lib:CreateLoader(o)
 	TweenService:Create(arcGrad, TweenInfo.new(1.3, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1), { Rotation = 360 }):Play()
 
 	local mark, markProp
-	local logo = o.Logo
-	if type(logo) == "number" then
-		logo = "rbxthumb://type=Asset&id=" .. logo .. "&w=420&h=420" -- works with decal ids
-	end
-	if logo and logo ~= "" then
-		mark = fadable(new("ImageLabel", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, 0, 0, 70),
-			Size = UDim2.fromOffset(124, 124),
-			BackgroundTransparency = 1,
-			Image = logo,
-			ScaleType = Enum.ScaleType.Fit,
-			Parent = content,
-		}), "ImageTransparency")
-		markProp = "ImageTransparency"
-	else
-		mark = fadable(new("TextLabel", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, 0, 0, 70),
-			Size = UDim2.fromOffset(100, 100),
-			BackgroundTransparency = 1,
-			Text = string.upper(string.sub(o.Title or "Z", 1, 1)),
-			Font = Enum.Font.Garamond,
-			TextSize = 76,
-			TextColor3 = accent,
-			Parent = content,
-		}), "TextTransparency")
-		markProp = "TextTransparency"
-	end
+	mark = fadable(new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0, 70),
+		Size = UDim2.fromOffset(100, 100),
+		BackgroundTransparency = 1,
+		Text = "Z",
+		Font = FONT_BOLD,
+		TextSize = 76,
+		TextColor3 = accent,
+		Parent = content,
+	}), "TextTransparency")
+	markProp = "TextTransparency"
+
+	-- TROCAR O "Z" PELA LOGO:
+	--   1. apague o "mark = fadable(...)" e o "markProp" logo acima
+	--   2. no código comentado abaixo, coloque o seu ID no lugar de id=0
+	--   3. descomente: apague a linha que abre e a que fecha o bloco
+	--[[
+	mark = fadable(new("ImageLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(0.5, 0, 0, 70),
+		Size = UDim2.fromOffset(124, 124),
+		BackgroundTransparency = 1,
+		Image = "rbxthumb://type=Asset&id=0&w=420&h=420", -- decal ou image ID
+		ScaleType = Enum.ScaleType.Fit,
+		Parent = content,
+	}), "ImageTransparency")
+	markProp = "ImageTransparency"
+	]]
 	-- the logo pops in, then "breathes" while loading
 	local markScale = new("UIScale", { Scale = 0.55, Parent = mark })
 	tween(markScale, 0.7, { Scale = 1 }, Enum.EasingStyle.Back)
@@ -1028,17 +1239,23 @@ function Lib:CreateLoader(o)
 		}), "TextTransparency")
 	end
 
-	-- title and subtitle slide up into place
-	local title = text(174, 28, o.Title or "ZenWare", 26, accent, Enum.Font.Garamond)
-	local subtitle = text(204, 14, o.Subtitle or "", 11, dim)
-	tween(title, 0.6, { Position = UDim2.fromOffset(0, 158) })
-	tween(subtitle, 0.75, { Position = UDim2.fromOffset(0, 188) })
-	local status = text(222, 16, o.Text or "loading...", 12, dim, FONT, Enum.TextXAlignment.Left)
-	local percent = text(222, 16, "0%", 12, accent, FONT, Enum.TextXAlignment.Right)
+	-- big name with the version in the accent color
+	local name = o.Title or "ZenWare"
+	local tag = o.VersionTag or "V2"
+	local title = text(182, 58, string.format('%s <font color="#%s">%s</font>', name, accent:ToHex(), tag), 48, rgb(240, 238, 232), FONT_BOLD)
+	title.RichText = true
+	title.TextTruncate = Enum.TextTruncate.None
+	title.TextScaled = true
+	new("UITextSizeConstraint", { MaxTextSize = 48, Parent = title })
+	local subtitle = text(242, 16, o.Subtitle or "", 13, dim)
+	tween(title, 0.7, { Position = UDim2.fromOffset(0, 164) })
+	tween(subtitle, 0.9, { Position = UDim2.fromOffset(0, 226) })
+	local status = text(284, 16, o.Text or "loading...", 13, dim, FONT, Enum.TextXAlignment.Left)
+	local percent = text(284, 16, "0%", 13, accent, FONT_BOLD, Enum.TextXAlignment.Right)
 
 	local bar = fadable(new("Frame", {
-		Position = UDim2.fromOffset(0, 246),
-		Size = UDim2.new(1, 0, 0, 3),
+		Position = UDim2.fromOffset(0, 312),
+		Size = UDim2.new(1, 0, 0, 5),
 		BackgroundColor3 = line,
 		BorderSizePixel = 0,
 		Parent = content,
@@ -1063,6 +1280,40 @@ function Lib:CreateLoader(o)
 	})
 	TweenService:Create(shine, TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1), { Offset = Vector2.new(1, 0) }):Play()
 
+	-- two small dots orbiting the ring
+	local orbit = {}
+	for i = 1, 2 do
+		local d = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(7, 7),
+			BackgroundColor3 = accent,
+			BorderSizePixel = 0,
+			ZIndex = 4,
+			Parent = content,
+		})
+		new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = d })
+		orbit[i] = fadable(d, "BackgroundTransparency")
+	end
+
+	-- loading sound: pass Sound = <audio id>
+	local sound = nil
+	local soundId = o.Sound
+	if type(soundId) == "number" and soundId > 0 then
+		soundId = "rbxassetid://" .. soundId
+	end
+	if type(soundId) == "string" and soundId ~= "" then
+		sound = new("Sound", {
+			SoundId = soundId,
+			Volume = o.Volume or 0.5,
+			Parent = game:GetService("SoundService"),
+		})
+		sound:Play()
+	end
+
+	if o.Festive then
+		Lib:Fireworks(o.FestiveTime or 7)
+	end
+
 	local function fade(visible, time)
 		for _, f in ipairs(fades) do
 			tween(f[1], time, { [f[2]] = visible and f[3] or 1 })
@@ -1073,7 +1324,17 @@ function Lib:CreateLoader(o)
 
 	local loader = {}
 	local progress, shown, done = 0, 0, false
+	local clock = 0
 	local step = RunService.RenderStepped:Connect(function(dt)
+		clock = clock + dt
+		for i, d in ipairs(orbit) do
+			local angle = clock * 2.2 + (i - 1) * math.pi
+			d.Position = UDim2.new(0.5, math.cos(angle) * 80, 0, 70 + math.sin(angle) * 80)
+		end
+		for _, m in ipairs(motes) do
+			m.y = (m.y - m.speed * dt) % 1
+			m.f.Position = UDim2.fromScale(m.x, m.y)
+		end
 		-- the number and the bar glide toward the real progress
 		shown = shown + (progress - shown) * math.min(1, dt * 9)
 		if math.abs(progress - shown) < 0.002 then
@@ -1108,6 +1369,15 @@ function Lib:CreateLoader(o)
 	function loader:Destroy()
 		done = true
 		step:Disconnect()
+		if sound then
+			-- fade the audio out instead of cutting it
+			local s = sound
+			sound = nil
+			tween(s, 1, { Volume = 0 })
+			task.delay(1, function()
+				s:Destroy()
+			end)
+		end
 		if Lib._loader == loader then
 			Lib._loader = nil
 		end
@@ -1145,7 +1415,22 @@ function Lib:CreateLoader(o)
 		tween(pulse, 0.55, { Size = UDim2.fromOffset(250, 250) })
 		tween(pulseStroke, 0.55, { Transparency = 1, Thickness = 1 })
 		tween(markScale, 0.25, { Scale = 1 })
-		task.wait(0.35)
+
+		-- thank-you line under the bar
+		local thanks = new("TextLabel", {
+			Position = UDim2.fromOffset(0, 352),
+			Size = UDim2.new(1, 0, 0, 22),
+			BackgroundTransparency = 1,
+			Text = o.Message or "thanks for the support, boss",
+			Font = FONT_BOLD,
+			TextSize = 16,
+			TextColor3 = accent,
+			TextTransparency = 1,
+			Parent = content,
+		})
+		tween(thanks, 0.5, { TextTransparency = 0, Position = UDim2.fromOffset(0, 334) })
+		table.insert(fades, { thanks, "TextTransparency", 0 })
+		task.wait(2)
 		if done then
 			return
 		end
@@ -1991,7 +2276,7 @@ function Container:AddGraph(o)
 		Size = UDim2.new(0.4, -12, 0, 18),
 		Position = UDim2.new(0.6, 0, 0, 6),
 		TextXAlignment = Enum.TextXAlignment.Right,
-		Font = Enum.Font.Code,
+		Font = FONT,
 		TextSize = 12,
 	}, "Accent")
 	local canvas = new("Frame", {
@@ -2012,8 +2297,8 @@ function Container:AddGraph(o)
 			Parent = canvas,
 		}, { BackgroundColor3 = "Stroke" })
 	end
-	local rangeHi = label(canvas, "", { Size = UDim2.fromOffset(60, 12), Position = UDim2.fromOffset(4, 2), TextSize = 9, Font = Enum.Font.Code }, "SubText")
-	local rangeLo = label(canvas, "", { Size = UDim2.fromOffset(60, 12), Position = UDim2.new(0, 4, 1, -14), TextSize = 9, Font = Enum.Font.Code }, "SubText")
+	local rangeHi = label(canvas, "", { Size = UDim2.fromOffset(60, 12), Position = UDim2.fromOffset(4, 2), TextSize = 9, Font = FONT }, "SubText")
+	local rangeLo = label(canvas, "", { Size = UDim2.fromOffset(60, 12), Position = UDim2.new(0, 4, 1, -14), TextSize = 9, Font = FONT }, "SubText")
 
 	local data, items = {}, {}
 	local function item(i)
@@ -2217,7 +2502,7 @@ function Container:AddAvatar(o)
 
 	local status = label(r, "loading avatar...", {
 		Size = UDim2.new(1, 0, 1, -34),
-		Font = Enum.Font.Code,
+		Font = FONT,
 		TextSize = 12,
 		TextXAlignment = Enum.TextXAlignment.Center,
 	}, "SubText")
@@ -2232,7 +2517,7 @@ function Container:AddAvatar(o)
 		Position = UDim2.new(0.6, 0, 1, -28),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		TextXAlignment = Enum.TextXAlignment.Right,
-		Font = Enum.Font.Code,
+		Font = FONT,
 		TextSize = 10,
 	}, "SubText")
 
@@ -2721,19 +3006,53 @@ function Window:Toggle(state)
 		self._onToggle(state)
 	end
 	local target = self._targetScale()
+	self.Scale.Scale = target
 	if state then
 		self.Main.Visible = true
-		self.Scale.Scale = target * 0.9
-		tween(self.Scale, 0.38, { Scale = target }, Enum.EasingStyle.Back)
-		self._veil(self._clip, 0.35)
+		self:_unfold()
 	else
-		tween(self.Scale, 0.18, { Scale = target * 0.9 }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+		self:_fold()
+	end
+end
+
+-- open: a gold line stretches sideways, then unrolls downward
+function Window:_unfold()
+	self._anim = (self._anim or 0) + 1
+	local mine = self._anim
+	local main = self.Main
+	local size = self._fullSize()
+	main.Size = UDim2.fromOffset(size.X * 0.15, 3)
+	self._edge(1)
+	tween(main, 0.22, { Size = UDim2.fromOffset(size.X, 3) })
+	task.delay(0.2, function()
+		if self._anim == mine and main.Parent then
+			local full = self._fullSize()
+			tween(main, 0.45, { Size = UDim2.fromOffset(full.X, full.Y) }, Enum.EasingStyle.Back)
+			self._veil(self._clip, 0.55)
+			self._edge(0)
+		end
+	end)
+end
+
+-- close: rolls up to the line, then the line collapses
+function Window:_fold()
+	self._anim = (self._anim or 0) + 1
+	local mine = self._anim
+	local main = self.Main
+	local width = self._fullSize().X
+	self._edge(1)
+	tween(main, 0.24, { Size = UDim2.fromOffset(width, 3) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
+	task.delay(0.24, function()
+		if self._anim ~= mine or not main.Parent then
+			return
+		end
+		tween(main, 0.18, { Size = UDim2.fromOffset(0, 3) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 		task.delay(0.18, function()
-			if not self.Open and self.Main.Parent then
-				self.Main.Visible = false
+			if self._anim == mine and main.Parent then
+				main.Visible = false
 			end
 		end)
-	end
+	end)
 end
 
 function Window:SetScale(n)
@@ -2859,6 +3178,9 @@ end
 
 function Lib:CreateWindow(o)
 	o = o or {}
+	if o.Logo then
+		Lib.Logo = o.Logo
+	end
 	if o.Theme then
 		Lib:SetTheme(o.Theme, true)
 	end
@@ -2971,7 +3293,11 @@ function Lib:CreateWindow(o)
 	local armed = 0
 	closeBtn.Activated:Connect(function()
 		if os.clock() - armed < 2.5 then
-			win:Destroy()
+			-- play the closing animation, then remove
+			win:Toggle(false)
+			task.delay(0.5, function()
+				win:Destroy()
+			end)
 			return
 		end
 		armed = os.clock()
@@ -3007,16 +3333,23 @@ function Lib:CreateWindow(o)
 	local tabLayout = new("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder, Parent = tabList })
 
 	-- wordmark on top of the side rail
-	local BRAND = 40
-	local brand = label(side, string.upper(o.Title or "ZenWare UI"), {
-		Size = UDim2.new(1, -12, 0, BRAND),
-		Position = UDim2.fromOffset(12, 0),
-		Font = Enum.Font.GothamBlack,
-		TextSize = 17,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		TextStrokeTransparency = 0.6,
+	local BRAND = 56
+	local brand = new("Frame", {
+		Size = UDim2.new(1, -1, 0, BRAND),
+		BackgroundTransparency = 1,
+		Parent = side,
 	})
-	bind(brand, "TextStrokeColor3", "Accent")
+	logoSlot(brand, o.Logo, o.Title, {
+		Size = UDim2.fromOffset(34, 34),
+		Position = UDim2.fromOffset(8, 11),
+	})
+	local brandName = label(brand, o.Title or "ZenWare V2", {
+		Size = UDim2.new(1, -52, 0, 26),
+		Position = UDim2.fromOffset(46, 15),
+		Font = FONT_BOLD,
+		TextScaled = true,
+	})
+	new("UITextSizeConstraint", { MaxTextSize = 22, Parent = brandName })
 
 	-- profile at the bottom of the side rail
 	local card = new("Frame", {
@@ -3114,6 +3447,22 @@ function Lib:CreateWindow(o)
 	end
 
 	local minimized = false
+
+	function win._fullSize()
+		return Vector2.new(win._size.X, minimized and TOP or win._size.Y)
+	end
+
+	-- accent sheet that shows only while the window is a thin line
+	local edgeSheet = new("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BorderSizePixel = 0,
+		BackgroundTransparency = 1,
+		ZIndex = 40,
+		Parent = main,
+	}, { BackgroundColor3 = "Accent" })
+	function win._edge(alpha)
+		tween(edgeSheet, alpha == 1 and 0.08 or 0.25, { BackgroundTransparency = 1 - alpha })
+	end
 	function win:_relayout()
 		local area = screenSize()
 		local us = math.max(win.UserScale, 0.1)
@@ -3160,7 +3509,7 @@ function Lib:CreateWindow(o)
 			tabList.ScrollingDirection = Enum.ScrollingDirection.X
 			tabList.CanvasSize = UDim2.fromOffset(n * each, 0)
 		else
-			local SIDE = w < 560 and 112 or 140
+			local SIDE = w < 560 and 132 or 164
 			side.Position = UDim2.new()
 			side.Size = UDim2.new(0, SIDE, 1, 0)
 			sideLine.Position = UDim2.new(1, -1, 0, 0)
@@ -3204,8 +3553,8 @@ function Lib:CreateWindow(o)
 		end
 	end
 	win:_relayout()
-	veil(clip, 0.45)
 	win._clip = clip
+	win:_unfold()
 
 	-- rotation / resize
 	win:_conn(gui:GetPropertyChangedSignal("AbsoluteSize"), function()
@@ -3267,7 +3616,7 @@ function Lib:CreateWindow(o)
 		local tb = new("TextButton", {
 			Size = UDim2.fromOffset(46, 46),
 			Position = UDim2.new(0, 10, 0.3, 0),
-			Text = string.upper(string.sub(o.Title or "K", 1, 1)),
+			Text = "",
 			Font = FONT,
 			TextSize = 22,
 			AutoButtonColor = false,
@@ -3275,6 +3624,11 @@ function Lib:CreateWindow(o)
 			Parent = gui,
 		}, { BackgroundColor3 = "Background", TextColor3 = "Accent" })
 		doubleBorder(tb)
+		logoSlot(tb, o.Logo, o.Title, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(34, 34),
+		})
 		makeBar(tb, UDim2.new(1, -4, 0, 2), true).Position = UDim2.fromOffset(2, 2)
 		local wasDragged = draggable(tb, tb)
 		tb.Activated:Connect(function()
@@ -3293,7 +3647,7 @@ function Lib:CreateWindow(o)
 	end
 
 	if o.Watermark ~= false then
-		Lib:CreateWatermark({ Title = o.WatermarkTitle or string.upper(o.Title or "ZENWARE") })
+		Lib:CreateWatermark({ Title = o.WatermarkTitle or o.Title or "ZenWare V2", Logo = o.Logo })
 		if TOUCH then
 			Lib._wm.Gui.Enabled = false -- shown once the menu is closed
 		end
@@ -3304,6 +3658,9 @@ function Lib:CreateWindow(o)
 end
 
 function Lib:Unload()
+	if Lib._fireworks then
+		Lib._fireworks()
+	end
 	if Lib._loader then
 		Lib._loader:Destroy()
 	end
