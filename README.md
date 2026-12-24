@@ -1,0 +1,148 @@
+# ZenWare UI
+
+UI library for Roblox (Luau), for PC and mobile.
+
+![version](https://img.shields.io/badge/version-1.1.0-22a3ff)
+![language](https://img.shields.io/badge/language-Luau-blue)
+![license](https://img.shields.io/badge/license-free%20with%20credits-green)
+
+**Language / Язык:** [English](#english) | [Русский](#russian)
+
+<a name="english"></a>
+## Features
+
+- Animated loading screen: logo pop-in, breathing, blink and pulse on finish
+- Smooth open, tab switch and control animations
+- Two-column sections, sidebar categories, element search
+- Touch support: bottom tabs on narrow screens, swipes scroll without moving sliders, on-screen keybind buttons, floating open button
+- Themes: `Midnight` (default), `Lime`, `Violet`, `Dark+`, `White`, `Demon`, plus custom themes and accent color
+- Notifications, watermark (FPS / ping), live graphs, 3D avatar viewer, ready-made settings tab
+
+## Install
+
+```lua
+local ZenWare = loadstring(game:HttpGet("https://raw.githubusercontent.com/Gustavolp08/ZenWareUI/main/ZenWareUI.lua"))()
+```
+
+In Roblox Studio, paste `ZenWareUI.lua` into a `ModuleScript` named `ZenWareUI` and `require` it from a `LocalScript`.
+
+## Quick start
+
+```lua
+local loader = ZenWare:CreateLoader({ Title = "ZenWare" })
+loader:Set(0.5, "loading...")
+loader:Finish()
+
+local Window = ZenWare:CreateWindow({ Title = "ZENWARE" })
+Window:AddCategory("General")
+local Tab = Window:AddTab("Main")
+local Section = Tab:AddSection("Hello", "Left")
+
+Section:AddButton({
+    Name = "Click me",
+    Callback = function()
+        ZenWare:Notify({ Title = "Hi", Content = "It works!", Type = "Success" })
+    end,
+})
+Section:AddToggle({ Name = "Enabled", Flag = "enabled" })
+Section:AddSlider({ Name = "Speed", Min = 0, Max = 100, Default = 25 })
+
+Window:AddSettingsTab()
+```
+
+A full example with every element is in [`Example.lua`](Example.lua). The menu key is `RightShift`.
+
+## Loading screen
+
+`CreateLoader({ Title, Subtitle, Text, Logo, Background, Accent, Fullscreen })` returns `:Set(0..1, text)`, `:Fail(text)`, `:Finish(text)` and `:Destroy()`.
+
+`Logo` takes a Roblox asset id. Upload `assets/logo.png` as a Decal on [Creator Hub](https://create.roblox.com) and pass its number.
+
+## Window
+
+`CreateWindow({ Title, SubTitle, Size, Theme, Accent, Rainbow, ToggleKey, Watermark, WatermarkTitle })`
+
+Methods: `AddCategory`, `AddTab`, `AddSettingsTab`, `SelectTab`, `Filter`, `Toggle`, `SetScale`, `Notify`, `Destroy`.
+
+Library: `CreateLoader`, `CreateWindow`, `Notify`, `SetTheme`, `RegisterTheme`, `SetAccent`, `ResetAccent`, `GetAccent`, `SetRainbow`, `CreateWatermark`, `SetWatermarkVisible`, `Unload`.
+
+## Elements
+
+`Tab:AddSection(name, "Left" | "Right")`. Elements go in a tab or a section. A `Flag` writes the value to `ZenWare.Flags`. `Style = "Checkbox"` turns a switch into a box.
+
+| Call | Returned object |
+| --- | --- |
+| `AddLabel(text)` | `:Set(text)` |
+| `AddDivider()` | - |
+| `AddButton({ Name, Callback })` | `:SetText(text)` |
+| `AddToggle({ Name, Default, Flag, Style, Callback })` | `:Set(bool, silent?)` `:Get()` |
+| `AddSlider({ Name, Min, Max, Default, Increment, Suffix, Flag, Callback })` | `:Set(n, silent?)` `:Get()` |
+| `AddDropdown({ Name, Options, Default, Multi, Flag, Callback })` | `:Set(v, silent?)` `:Get()` `:Refresh(options)` |
+| `AddTextbox({ Name, Placeholder, Flag, Callback })` | `:Set(text)` `:Get()` |
+| `AddKeybind({ Name, Default, Mode, Callback })` | `:Set(key)` `:Get()` |
+| `AddColorPicker({ Name, Default, Flag, Callback })` | `:Set(color, silent?)` `:Get()` |
+| `AddGraph({ Name, Type, Height, Points, Min, Max, Suffix })` | `:Push(n)` `:SetData(t)` `:Clear()` |
+| `AddAvatar({ Username, Height, AutoRotate, Speed, Accessories })` | `:SetUser(name)` `:SetAutoRotate(b)` `:SetSpeed(n)` `:ResetView()` |
+
+## License: free to use, credits required
+
+**ZenWare UI Attribution License** - Copyright (c) gustaaav0 / Gustavolp08
+
+You are free to use, copy and modify this library in your own projects, **including commercial ones** (free or paid scripts, hubs, products and services), under these conditions:
+
+1. **Credits are mandatory.** You must give visible credit to the author, **gustaaav0** (`github.com/Gustavolp08`), and name the library used (ZenWare UI). Put it somewhere users can see it: in the UI itself (a label, the subtitle, the settings/about tab or the watermark) **and/or** in your script's page, description or loader.
+2. **Do not remove or hide the credits.** Credits must not be deleted, disguised or replaced, and the header comment of the library file must stay intact if you redistribute it.
+3. **Do not claim it as your own.** You may not present the library, or a lightly modified copy, as your own work.
+4. **No reselling the library itself.** You may sell products that *use* the library, but not the library file as a standalone product.
+5. **No warranty.** The library is provided "as is". The author is not liable for any damage or issue caused by its use.
+6. Breaking these terms ends your right to use the library.
+
+Suggested credit line:
+
+```
+UI: ZenWare UI by gustaaav0 - github.com/Gustavolp08/ZenWareUI
+```
+
+## Author
+
+Made by **gustaaav0** ([@Gustavolp08](https://github.com/Gustavolp08)).
+
+---
+
+<a name="russian"></a>
+## Описание
+
+Библиотека интерфейса для Roblox (Luau), для ПК и телефонов: экран загрузки, группы в две колонки, категории, поиск, 6 тем, уведомления, водяной знак, графики, 3D-аватар и вкладка настроек.
+
+## Установка
+
+```lua
+local ZenWare = loadstring(game:HttpGet("https://raw.githubusercontent.com/Gustavolp08/ZenWareUI/main/ZenWareUI.lua"))()
+```
+
+В Roblox Studio вставьте `ZenWareUI.lua` в `ModuleScript` с именем `ZenWareUI` и подключите через `require`.
+
+Примеры и список функций смотрите в разделе на английском и в [`Example.lua`](Example.lua).
+
+## Лицензия: свободное использование, указание авторства обязательно
+
+**ZenWare UI Attribution License** - Copyright (c) gustaaav0 / Gustavolp08
+
+Вы можете свободно использовать, копировать и изменять эту библиотеку в своих проектах, **в том числе коммерческих** (бесплатные и платные скрипты, хабы, продукты и сервисы), при следующих условиях:
+
+1. **Указание авторства обязательно.** Вы должны явно указать автора — **gustaaav0** (`github.com/Gustavolp08`) — и название использованной библиотеки (ZenWare UI). Разместите это там, где пользователи это увидят: в самом интерфейсе (текст, подзаголовок, вкладка настроек/«О программе» или водяной знак) **и/или** на странице, в описании или в загрузчике вашего скрипта.
+2. **Не удаляйте и не скрывайте авторство.** Указание авторства нельзя удалять, маскировать или подменять; комментарий-заголовок в файлах библиотек должен остаться нетронутым при их распространении.
+3. **Не выдавайте за своё.** Нельзя представлять библиотеку или слегка изменённую копию как собственную работу.
+4. **Нельзя продавать саму библиотеку.** Вы можете продавать продукты, которые *используют* библиотеки, но не сами файлы библиотек как отдельный продукт.
+5. **Без гарантий.** Библиотека предоставляется «как есть». Автор не несёт ответственности за любой ущерб или проблемы, вызванные её использованием.
+6. Нарушение этих условий прекращает ваше право на использование библиотек.
+
+Рекомендуемая строка с авторством:
+
+```
+UI: ZenWare UI by gustaaav0 - github.com/Gustavolp08/ZenWareUI
+```
+
+## Автор
+
+Создано **gustaaav0** ([@Gustavolp08](https://github.com/Gustavolp08)).
