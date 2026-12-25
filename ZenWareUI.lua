@@ -1,5 +1,5 @@
 --[[
-    ZenWare UI  v2.1.0
+    ZenWare UI  v2.3.0
     UI library for Roblox (Luau), PC and mobile
     by gustaaav0 - github.com/Gustavolp08/ZenWareUI
 
@@ -14,6 +14,7 @@
         Tab:AddSection("Hello"):AddButton({ Name = "Click", Callback = print })
 
     License: see the LICENSE file. Keep this header.
+    Icons: Lucide (lucide.dev), sprite sheets from lucide-roblox-direct.
 ]]
 
 local Players = game:GetService("Players")
@@ -25,11 +26,11 @@ local Stats = game:GetService("Stats")
 
 local LocalPlayer = Players.LocalPlayer
 
-local FONT = Enum.Font.GothamMedium
-local FONT_BOLD = Enum.Font.GothamBold
+local FONT = Enum.Font.BuilderSansMedium
+local FONT_BOLD = Enum.Font.BuilderSansBold
 
 local Lib = {
-	Version = "2.1.0",
+	Version = "2.3.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -336,6 +337,9 @@ local function label(parent, text, props, token)
 	props.BorderSizePixel = 0
 	props.Text = text
 	props.Font = props.Font or FONT
+	if props.TextSize and props.TextSize <= 14 then
+		props.TextSize = props.TextSize + 1 -- Builder Sans runs small
+	end
 	props.TextSize = props.TextSize or 13
 	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
 	props.Parent = parent
@@ -383,7 +387,7 @@ local M = {
 	Row = TOUCH and 34 or 18, -- checkbox / label line
 	Box = TOUCH and 36 or 22, -- button, input, dropdown
 	Gap = TOUCH and 6 or 7,
-	Text = 13,
+	Text = 14,
 	Head = TOUCH and 18 or 16, -- caption above a control
 }
 
@@ -580,12 +584,31 @@ local function rainbowSequence(h)
 	return ColorSequence.new(pts)
 end
 
+-- single-color objects (icons, titles) that follow rainbow mode
+local tints = {}
+
+local function paintTint(tint)
+	tint.Inst[tint.Prop] = Lib.Rainbow and Color3.fromHSV(hue, 0.8, 1) or TH()[tint.Token]
+end
+
+local function tinted(inst, prop, token)
+	local tint = { Inst = inst, Prop = prop, Token = token }
+	table.insert(tints, tint)
+	hook(inst, function()
+		paintTint(tint)
+	end)
+	return inst
+end
+
 local function paintBar(bar)
 	local t = TH()
 	if Lib.Rainbow then
 		bar.Frame.BackgroundColor3 = Color3.new(1, 1, 1)
 		bar.Grad.Enabled = true
 		bar.Grad.Color = rainbowSequence(hue)
+	elseif bar.Token then
+		bar.Frame.BackgroundColor3 = t[bar.Token]
+		bar.Grad.Enabled = false
 	elseif bar.Fancy then
 		bar.Frame.BackgroundColor3 = Color3.new(1, 1, 1)
 		bar.Grad.Enabled = true
@@ -596,7 +619,7 @@ local function paintBar(bar)
 	end
 end
 
-local function makeBar(parent, size, fancy)
+local function makeBar(parent, size, fancy, token)
 	local f = new("Frame", {
 		Size = size,
 		BorderSizePixel = 0,
@@ -605,7 +628,7 @@ local function makeBar(parent, size, fancy)
 	})
 	local g = Instance.new("UIGradient")
 	g.Parent = f
-	local bar = { Frame = f, Grad = g, Fancy = fancy }
+	local bar = { Frame = f, Grad = g, Fancy = fancy, Token = token }
 	table.insert(bars, bar)
 	hook(f, function()
 		paintBar(bar)
@@ -622,6 +645,9 @@ function Lib:SetRainbow(on, speed)
 	for _, bar in ipairs(bars) do
 		paintBar(bar)
 	end
+	for _, tint in ipairs(tints) do
+		paintTint(tint)
+	end
 end
 
 do
@@ -629,11 +655,14 @@ do
 	Lib._step = RunService.RenderStepped:Connect(function(dt)
 		frames = frames + 1
 		acc = acc + dt
-		if Lib.Rainbow and #bars > 0 then
+		if Lib.Rainbow then
 			hue = (hue + dt * Lib.RainbowSpeed) % 1
 			local seq = rainbowSequence(hue)
 			for _, bar in ipairs(bars) do
 				bar.Grad.Color = seq
+			end
+			for _, tint in ipairs(tints) do
+				paintTint(tint)
 			end
 		end
 		if acc >= 0.5 then
@@ -650,6 +679,11 @@ do
 				for i = #bars, 1, -1 do
 					if not bars[i].Frame:IsDescendantOf(game) then
 						table.remove(bars, i)
+					end
+				end
+				for i = #tints, 1, -1 do
+					if not tints[i].Inst:IsDescendantOf(game) then
+						table.remove(tints, i)
 					end
 				end
 			end
@@ -703,6 +737,107 @@ local function logoSlot(parent, id, name, props)
 	props.TextScaled = true
 	return new("TextLabel", props, { TextColor3 = "Accent" })
 end
+
+-- built-in icons: name -> { sheet, x, y }, each cell is 24x24
+local SHEETS = {
+	"rbxassetid://136111683851629",
+	"rbxassetid://135883070486325",
+}
+local ICONS = {
+	["house"] = { 1, 625, 400 },
+	["layout-dashboard"] = { 1, 975, 100 },
+	["user"] = { 2, 375, 75 },
+	["users"] = { 2, 325, 125 },
+	["eye"] = { 1, 175, 675 },
+	["crosshair"] = { 1, 725, 75 },
+	["swords"] = { 2, 125, 25 },
+	["shield"] = { 1, 750, 775 },
+	["zap"] = { 2, 400, 150 },
+	["rocket"] = { 1, 575, 825 },
+	["activity"] = { 1, 25, 25 },
+	["chart-column"] = { 1, 525, 100 },
+	["chart-line"] = { 1, 475, 150 },
+	["settings"] = { 1, 825, 675 },
+	["sliders-horizontal"] = { 1, 800, 775 },
+	["wrench"] = { 2, 50, 475 },
+	["palette"] = { 1, 425, 825 },
+	["sparkles"] = { 1, 850, 750 },
+	["star"] = { 1, 950, 925 },
+	["heart"] = { 1, 50, 950 },
+	["crown"] = { 1, 700, 100 },
+	["flame"] = { 1, 850, 75 },
+	["gem"] = { 1, 175, 775 },
+	["gift"] = { 1, 50, 900 },
+	["map"] = { 1, 250, 875 },
+	["map-pin"] = { 1, 325, 800 },
+	["compass"] = { 1, 75, 675 },
+	["globe"] = { 1, 425, 550 },
+	["gamepad-2"] = { 1, 350, 600 },
+	["bug"] = { 1, 500, 50 },
+	["code"] = { 1, 325, 425 },
+	["terminal"] = { 2, 125, 100 },
+	["package"] = { 1, 550, 700 },
+	["shopping-cart"] = { 1, 975, 575 },
+	["bell"] = { 1, 100, 325 },
+	["info"] = { 1, 150, 875 },
+	["folder"] = { 1, 800, 150 },
+	["save"] = { 1, 825, 625 },
+	["key"] = { 1, 775, 275 },
+	["lock"] = { 1, 300, 800 },
+	["search"] = { 1, 650, 825 },
+	["target"] = { 2, 225, 0 },
+	["car"] = { 1, 525, 75 },
+	["sword"] = { 2, 150, 0 },
+	["skull"] = { 1, 875, 700 },
+	["ghost"] = { 1, 75, 875 },
+	["bot"] = { 1, 75, 425 },
+	["music"] = { 1, 675, 550 },
+	["image"] = { 1, 300, 725 },
+	["list"] = { 1, 550, 550 },
+	["circle-check"] = { 1, 625, 50 },
+	["circle-alert"] = { 1, 175, 475 },
+	["circle-x"] = { 1, 450, 250 },
+	["user-round"] = { 2, 25, 400 },
+	["scan-eye"] = { 1, 675, 775 },
+	["move"] = { 1, 775, 450 },
+	["gauge"] = { 1, 225, 725 },
+	["wand-sparkles"] = { 2, 0, 475 },
+	["bolt"] = { 1, 25, 425 },
+	["folder-open"] = { 1, 125, 800 },
+	["backpack"] = { 1, 275, 75 },
+	["trophy"] = { 2, 300, 75 },
+	["paintbrush"] = { 1, 450, 800 },
+	["monitor"] = { 1, 825, 375 },
+	["smartphone"] = { 1, 700, 875 },
+	["mouse-pointer-2"] = { 1, 525, 675 },
+	["footprints"] = { 1, 750, 200 },
+	["plane"] = { 1, 750, 575 },
+	["locate-fixed"] = { 1, 450, 650 },
+	["power"] = { 1, 925, 425 },
+}
+Lib.Icons = ICONS
+
+-- ImageLabel with a named icon (or a raw asset id)
+local function iconImage(parent, icon, props)
+	local img = Instance.new("ImageLabel")
+	img.BackgroundTransparency = 1
+	local data = ICONS[icon]
+	if data then
+		img.Image = SHEETS[data[1]]
+		img.ImageRectOffset = Vector2.new(data[2], data[3])
+		img.ImageRectSize = Vector2.new(24, 24)
+	else
+		img.Image = assetImage(tonumber(icon) or icon) or ""
+	end
+	for k, v in pairs(props) do
+		img[k] = v
+	end
+	img.Parent = parent
+	return img
+end
+
+-- icon used when a tab is created without one
+local TAB_ICONS = { main = "house", player = "user", visuals = "eye", stats = "chart-column", settings = "settings", combat = "crosshair", misc = "package" }
 
 ---------------------------------------------------------------------------
 -- WATERMARK
@@ -857,14 +992,16 @@ end
 function Lib:Notify(o)
 	o = o or {}
 	local holder = ensureHolder()
-	local token = TYPE_TOKEN[o.Type or "Info"] or "Accent"
+	-- every type uses the menu's accent color; only the icon changes
+	local icon = o.Icon or ({ Success = "circle-check", Warning = "circle-alert", Error = "circle-x" })[o.Type] or "bell"
 	local title = o.Title or "Notice"
 	local text = o.Content or ""
 	local dur = o.Duration or 4
 	local area = Lib._notifGui.AbsoluteSize.X
-	local width = area > 0 and math.min(290, area - 24) or 290
-	local textH = TextService:GetTextSize(text, 12, FONT, Vector2.new(width - 30, 1000)).Y
-	local height = 27 + textH + 13
+	local width = area > 0 and math.min(286, area - 24) or 286
+	local textW = width - 50 - 14
+	local textH = text ~= "" and TextService:GetTextSize(text, 15, FONT, Vector2.new(textW, 1000)).Y or 0
+	local height = math.max(52, 30 + textH + 14)
 
 	notifOrder = notifOrder + 1
 	local wrap = new("Frame", {
@@ -875,34 +1012,39 @@ function Lib:Notify(o)
 	})
 	local card = new("Frame", {
 		Size = UDim2.fromScale(1, 1),
-		Position = UDim2.new(1, 30, 0, 0),
+		Position = UDim2.new(1, 40, 0, 0),
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
+		Active = true,
 		Parent = wrap,
 	}, { BackgroundColor3 = "Surface" })
-	doubleBorder(card)
-	new("Frame", { Size = UDim2.new(0, 3, 1, 0), BorderSizePixel = 0, Parent = card }, { BackgroundColor3 = token })
+	new("UICorner", { CornerRadius = UDim.new(0, 8), Parent = card })
+	stroke(card)
+
+	tinted(iconImage(card, icon, {
+		Size = UDim2.fromOffset(20, 20),
+		Position = UDim2.fromOffset(16, 14),
+	}), "ImageColor3", "Accent")
 	label(card, title, {
-		Size = UDim2.new(1, -24, 0, 16),
-		Position = UDim2.fromOffset(14, 9),
-		TextSize = 13,
+		Size = UDim2.new(1, -62, 0, 18),
+		Position = UDim2.fromOffset(48, textH > 0 and 9 or 16),
+		Font = FONT_BOLD,
+		TextSize = 15,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-	}, "Accent")
+	}, "Text")
 	label(card, text, {
-		Size = UDim2.new(1, -30, 0, textH),
-		Position = UDim2.fromOffset(14, 27),
-		TextSize = 12,
+		Size = UDim2.fromOffset(textW, textH),
+		Position = UDim2.fromOffset(48, 29),
+		TextSize = 14,
 		TextWrapped = true,
 		TextYAlignment = Enum.TextYAlignment.Top,
 	}, "SubText")
-	local prog = new("Frame", {
-		Size = UDim2.new(1, 0, 0, 2),
-		Position = UDim2.new(0, 0, 1, -2),
-		BorderSizePixel = 0,
-		Parent = card,
-	}, { BackgroundColor3 = token })
 
-	tween(card, 0.35, { Position = UDim2.new(0, 0, 0, 0) }, Enum.EasingStyle.Quint)
+	-- hairline showing the time left
+	local prog = makeBar(card, UDim2.new(1, 0, 0, 2), false, "Accent")
+	prog.Position = UDim2.new(0, 0, 1, -2)
+
+	tween(card, 0.5, { Position = UDim2.new(0, 0, 0, 0) }, Enum.EasingStyle.Quint)
 	if dur > 0 then
 		tween(prog, dur, { Size = UDim2.new(0, 0, 0, 2) }, Enum.EasingStyle.Linear)
 	end
@@ -913,7 +1055,7 @@ function Lib:Notify(o)
 			return
 		end
 		dead = true
-		tween(card, 0.25, { Position = UDim2.new(1, 30, 0, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+		tween(card, 0.25, { Position = UDim2.new(1, 40, 0, 0) }, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 		task.delay(0.25, function()
 			if wrap.Parent then
 				tween(wrap, 0.2, { Size = UDim2.fromOffset(width, 0) })
@@ -2842,28 +2984,10 @@ function Window:AddTab(name, icon)
 	}, { BackgroundColor3 = "Surface" })
 	corner(btn, 5)
 	local bar = new("Frame", { BorderSizePixel = 0, Parent = btn }, { BackgroundColor3 = "Accent" })
-	local dot
-	if not icon then
-		dot = new("Frame", {
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 11, 0.5, 0),
-			Size = UDim2.fromOffset(6, 6),
-			BorderSizePixel = 0,
-			Rotation = 45,
-			Parent = btn,
-		}, { BackgroundColor3 = "Accent" })
-	end
-	local mark
-	if icon then
-		mark = new("ImageLabel", {
-			BackgroundTransparency = 1,
-			Size = UDim2.fromOffset(15, 15),
-			Image = icon,
-			Parent = btn,
-		}, { ImageColor3 = "Text" })
-	end
+	icon = icon or TAB_ICONS[string.lower(tostring(name or ""))] or "list"
+	local mark = iconImage(btn, icon, { Size = UDim2.fromOffset(17, 17) })
 	local txt = label(btn, name or "Tab", {
-		TextSize = 13,
+		TextSize = 14,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, false)
 
@@ -2886,29 +3010,24 @@ function Window:AddTab(name, icon)
 	})
 	new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = page })
 
-	local tab = setmetatable({ Window = self, Frame = page, Button = btn, Name = name, Active = false, _items = {} }, Container)
+	local tab = setmetatable({ Window = self, Frame = page, Button = btn, Name = name, Icon = icon, Active = false, _items = {} }, Container)
 	tab.Tab = tab
 
 	-- side rail (wide screens) or bottom navigation (narrow screens)
 	function tab._layout(bottom)
-		local left = bottom and 2 or (icon and 30 or 25)
-		if dot then
-			dot.Visible = not bottom
-		end
+		local left = bottom and 2 or 36
 		if bottom then
 			bar.Size = UDim2.new(1, 0, 0, 2)
 			bar.Position = UDim2.new()
 		else
-			bar.Size = UDim2.new(0, 2, 1, 0)
-			bar.Position = UDim2.new()
+			bar.Size = UDim2.new(0, 3, 1, -14)
+			bar.Position = UDim2.fromOffset(0, 7)
 		end
-		if mark then
-			mark.AnchorPoint = Vector2.new(bottom and 0.5 or 0, bottom and 0 or 0.5)
-			mark.Position = bottom and UDim2.new(0.5, 0, 0, 5) or UDim2.new(0, 9, 0.5, 0)
-		end
+		mark.AnchorPoint = Vector2.new(bottom and 0.5 or 0, bottom and 0 or 0.5)
+		mark.Position = bottom and UDim2.new(0.5, 0, 0, 5) or UDim2.new(0, 11, 0.5, 0)
 		tab._textX, tab._isBottom = left, bottom
-		txt.Position = UDim2.new(0, left + ((tab.Active and not bottom) and 3 or 0), 0, (bottom and icon) and 16 or 0)
-		txt.Size = UDim2.new(1, -(left + 2), 1, (bottom and icon) and -16 or 0)
+		txt.Position = UDim2.new(0, left + ((tab.Active and not bottom) and 3 or 0), 0, bottom and 21 or 0)
+		txt.Size = UDim2.new(1, -(left + 2), 1, bottom and -21 or 0)
 		txt.TextXAlignment = bottom and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
 	end
 	local function render(animate)
@@ -2916,6 +3035,7 @@ function Window:AddTab(name, icon)
 		apply(btn, animate, { BackgroundTransparency = tab.Active and 0 or 1, BackgroundColor3 = t.SurfaceAlt })
 		apply(bar, animate, { BackgroundTransparency = tab.Active and 0 or 1 })
 		apply(txt, animate, { TextColor3 = tab.Active and t.Text or t.SubText })
+		apply(mark, animate, { ImageColor3 = tab.Active and t.Accent or t.SubText })
 		if tab._textX then
 			-- the active label slides a little to the right (side rail only)
 			local x = tab._textX + ((tab.Active and not tab._isBottom) and 3 or 0)
@@ -2973,9 +3093,51 @@ function Window:SelectTab(tab, instant)
 	end
 end
 
+-- collapses or expands one element smoothly
+local function reveal(item, show)
+	if (item.Shown ~= false) == show then
+		return
+	end
+	item.Shown = show
+	item.Token = (item.Token or 0) + 1
+	local mine, frame = item.Token, item.Frame
+	if frame.AutomaticSize == Enum.AutomaticSize.Y then
+		frame.Visible = show -- text blocks size themselves
+		return
+	end
+	if not item.Full then
+		item.Full = frame.Size
+		item.Clip = frame.ClipsDescendants
+	end
+	local full = item.Full
+	local flat = UDim2.new(full.X.Scale, full.X.Offset, 0, 0)
+	frame.ClipsDescendants = true
+	if show then
+		frame.Size = flat
+		frame.Visible = true
+	end
+	tween(frame, 0.28, { Size = show and full or flat })
+	if frame:IsA("TextButton") then
+		tween(frame, 0.2, { TextTransparency = show and 0 or 1 })
+	end
+	task.delay(0.28, function()
+		if item.Token ~= mine then
+			return
+		end
+		if show then
+			frame.ClipsDescendants = item.Clip
+			item.Full = nil
+		else
+			frame.Visible = false
+		end
+	end)
+end
+
 -- shows only the elements whose name (or group title) contains the text
 function Window:Filter(text)
 	text = string.lower(text or "")
+	self._search = (self._search or 0) + 1
+	local mine = self._search
 	for _, tab in ipairs(self.Tabs) do
 		local groups = {}
 		for _, item in ipairs(tab._items) do
@@ -2983,13 +3145,21 @@ function Window:Filter(text)
 			local hit = text == ""
 				or string.find(item.Name, text, 1, true) ~= nil
 				or (group ~= nil and string.find(group.Name, text, 1, true) ~= nil)
-			item.Frame.Visible = hit
+			reveal(item, hit)
 			if group then
 				groups[group] = groups[group] or hit
 			end
 		end
 		for group, visible in pairs(groups) do
-			group.Frame.Visible = visible
+			if visible then
+				group.Frame.Visible = true
+			else
+				task.delay(0.3, function()
+					if self._search == mine then
+						group.Frame.Visible = false
+					end
+				end)
+			end
 		end
 	end
 end
@@ -3083,7 +3253,7 @@ end
 
 -- ready-made settings tab (theme, accent, scale, key, watermark)
 function Window:AddSettingsTab()
-	local tab = self:AddTab("Settings")
+	local tab = self:AddTab("Settings", "settings")
 
 	local look = tab:AddSection("Appearance", "Left")
 	local accentPicker
@@ -3113,7 +3283,7 @@ function Window:AddSettingsTab()
 		end,
 	})
 	look:AddToggle({
-		Name = "Rainbow top bar",
+		Name = "Rainbow",
 		Default = Lib.Rainbow,
 		Callback = function(v)
 			Lib:SetRainbow(v)
@@ -3201,8 +3371,8 @@ function Lib:CreateWindow(o)
 		Rebinding = false,
 	}, Window)
 
-	local W = (o.Size and o.Size.X.Offset) or 640
-	local H = (o.Size and o.Size.Y.Offset) or 430
+	local W = (o.Size and o.Size.X.Offset) or 720
+	local H = (o.Size and o.Size.Y.Offset) or 600
 
 	local gui = makeGui("Main_" .. tostring(o.Title or "Window"), 100)
 	win.Gui = gui
@@ -3240,35 +3410,63 @@ function Lib:CreateWindow(o)
 	})
 
 	-- accent line, then title + search + window buttons
-	local TOP = TOUCH and 44 or 32
+	local TOP = TOUCH and 56 or 62
 	local top = new("Frame", { Size = UDim2.new(1, 0, 0, TOP), BorderSizePixel = 0, Active = true, Parent = clip }, { BackgroundColor3 = "Background" })
 	makeBar(top, UDim2.new(1, -4, 0, 2), true).Position = UDim2.fromOffset(2, 2)
 	new("Frame", { Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, -1), BorderSizePixel = 0, Parent = top }, { BackgroundColor3 = "Stroke" })
 
 	local btnW = TOUCH and 40 or 24
-	local title = label(top, o.Title or "ZenWare UI", {
-		Size = UDim2.new(0.34, -10, 1, -4),
-		Position = UDim2.fromOffset(10, 4),
-		TextSize = 14,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	}, "Accent")
+	local brand = new("Frame", {
+		Size = UDim2.new(0, 164, 1, 0),
+		BackgroundTransparency = 1,
+		Parent = top,
+	})
+	logoSlot(brand, o.Logo, o.Title, {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 12, 0.5, 1),
+		Size = UDim2.fromOffset(34, 34),
+	})
+	local brandName = label(brand, o.Title or "ZenWare V2", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Size = UDim2.new(1, -58, 0, 28),
+		Position = UDim2.new(0, 52, 0.5, 1),
+		Font = FONT_BOLD,
+		TextScaled = true,
+	})
+	new("UITextSizeConstraint", { MaxTextSize = 22, Parent = brandName })
+
 	local search = new("TextBox", {
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0.34, 4, 0.5, 2),
-		Size = UDim2.new(0.66, -(btnW * 2 + 14), 1, TOUCH and -14 or -12),
+		Position = UDim2.new(0, 164, 0.5, 1),
+		Size = UDim2.new(1, -224, 0, 38),
 		Text = "",
-		PlaceholderText = "Search",
+		PlaceholderText = "Search features...",
 		ClearTextOnFocus = false,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Font = FONT,
-		TextSize = 13,
+		TextSize = 15,
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		Parent = top,
 	}, { BackgroundColor3 = "SurfaceAlt", TextColor3 = "Text", PlaceholderColor3 = "SubText" })
-	corner(search)
-	stroke(search)
-	new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), Parent = search })
+	new("UICorner", { CornerRadius = UDim.new(0, 8), Parent = search })
+	local searchEdge = stroke(search)
+	local lens = iconImage(top, "search", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 176, 0.5, 1),
+		Size = UDim2.fromOffset(17, 17),
+		ZIndex = 3,
+	})
+	bind(lens, "ImageColor3", "SubText")
+	search.Focused:Connect(function()
+		tween(searchEdge, 0.25, { Color = TH().Accent })
+		tween(lens, 0.25, { ImageColor3 = TH().Accent, Size = UDim2.fromOffset(20, 20) }, Enum.EasingStyle.Back)
+	end)
+	search.FocusLost:Connect(function()
+		tween(searchEdge, 0.25, { Color = TH().Stroke })
+		tween(lens, 0.25, { ImageColor3 = TH().SubText, Size = UDim2.fromOffset(17, 17) })
+	end)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 40), PaddingRight = UDim.new(0, 10), Parent = search })
 	win.Search = search
 	win:_conn(search:GetPropertyChangedSignal("Text"), function()
 		win:Filter(search.Text)
@@ -3281,14 +3479,14 @@ function Lib:CreateWindow(o)
 			Position = UDim2.new(1, x, 0.5, 2),
 			Text = txt,
 			Font = FONT,
-			TextSize = 15,
+			TextSize = 22,
 			AutoButtonColor = false,
 			BackgroundTransparency = 1,
 			Parent = top,
 		}, { TextColor3 = "SubText" })
 	end
-	local closeBtn = topBtn("x", -3)
-	local minBtn = topBtn("_", -(3 + btnW))
+	local closeBtn = topBtn("×", -3)
+	local minBtn = topBtn("–", -(3 + btnW))
 	-- closing destroys the menu, so it asks for a second tap
 	local armed = 0
 	closeBtn.Activated:Connect(function()
@@ -3302,11 +3500,11 @@ function Lib:CreateWindow(o)
 		end
 		armed = os.clock()
 		local mine = armed
-		closeBtn.Text = "x?"
+		closeBtn.Text = "×?"
 		closeBtn.TextColor3 = TH().Error
 		task.delay(2.5, function()
 			if armed == mine and closeBtn.Parent then
-				closeBtn.Text = "x"
+				closeBtn.Text = "×"
 				closeBtn.TextColor3 = TH().SubText
 			end
 		end)
@@ -3332,24 +3530,48 @@ function Lib:CreateWindow(o)
 	})
 	local tabLayout = new("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder, Parent = tabList })
 
-	-- wordmark on top of the side rail
-	local BRAND = 56
-	local brand = new("Frame", {
-		Size = UDim2.new(1, -1, 0, BRAND),
+	-- name of the open tab, above the list
+	local BRAND = 52
+	local heading = new("Frame", {
+		Size = UDim2.new(1, -1, 0, BRAND - 6),
 		BackgroundTransparency = 1,
 		Parent = side,
 	})
-	logoSlot(brand, o.Logo, o.Title, {
-		Size = UDim2.fromOffset(34, 34),
-		Position = UDim2.fromOffset(8, 11),
+	new("Frame", { Size = UDim2.new(1, -24, 0, 1), Position = UDim2.new(0, 12, 1, 0), BorderSizePixel = 0, Parent = heading }, { BackgroundColor3 = "Stroke" })
+	local headIcon = iconImage(heading, "house", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 16, 0.5, 0),
+		Size = UDim2.fromOffset(20, 20),
 	})
-	local brandName = label(brand, o.Title or "ZenWare V2", {
-		Size = UDim2.new(1, -52, 0, 26),
-		Position = UDim2.fromOffset(46, 15),
+	bind(headIcon, "ImageColor3", "Accent")
+	local title = label(heading, "", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 44, 0.5, 0),
+		Size = UDim2.new(1, -50, 0, 22),
 		Font = FONT_BOLD,
-		TextScaled = true,
+		TextSize = 18,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
-	new("UITextSizeConstraint", { MaxTextSize = 22, Parent = brandName })
+
+	local function showHeading(tab, animate)
+		title.Text = tab.Name or ""
+		local data = ICONS[tab.Icon]
+		if data then
+			headIcon.Image = SHEETS[data[1]]
+			headIcon.ImageRectOffset = Vector2.new(data[2], data[3])
+			headIcon.ImageRectSize = Vector2.new(24, 24)
+		else
+			headIcon.Image = assetImage(tonumber(tab.Icon) or tab.Icon) or ""
+			headIcon.ImageRectOffset = Vector2.new(0, 0)
+			headIcon.ImageRectSize = Vector2.new(0, 0)
+		end
+		if animate then
+			title.Position = UDim2.new(0, 58, 0.5, 0)
+			tween(title, 0.35, { Position = UDim2.new(0, 44, 0.5, 0) })
+			headIcon.Size = UDim2.fromOffset(10, 10)
+			tween(headIcon, 0.35, { Size = UDim2.fromOffset(20, 20) }, Enum.EasingStyle.Back)
+		end
+	end
 
 	-- profile at the bottom of the side rail
 	local card = new("Frame", {
@@ -3478,17 +3700,24 @@ function Lib:CreateWindow(o)
 		main.Size = UDim2.fromOffset(w, minimized and TOP or h)
 		foot.Visible = bottom and not minimized
 		body.Size = UDim2.new(1, 0, 1, -(TOP + (bottom and FOOT or 0)))
-		brand.Visible = not bottom
+		heading.Visible = not bottom
+		local brandW = bottom and 138 or (w < 560 and 144 or 176)
+		brand.Size = UDim2.new(0, brandW, 1, 0)
+		search.Position = UDim2.new(0, brandW, 0.5, 1)
+		search.Size = UDim2.new(1, -(brandW + btnW * 2 + 14), 0, TOUCH and 36 or 38)
+		lens.Position = UDim2.new(0, brandW + 12, 0.5, 1)
 		for _, head in ipairs(win._categories) do
 			head.Visible = not bottom
 		end
 		win._bottom = bottom
-		title.Text = (not bottom and win.CurrentTab) and win.CurrentTab.Name or (o.Title or "ZenWare UI")
+		if win.CurrentTab then
+			showHeading(win.CurrentTab, false)
+		end
 
 		local n = math.max(#win.Tabs, 1)
 		local contentW
 		if bottom then
-			local NAV = TOUCH and 40 or 30
+			local NAV = TOUCH and 44 or 40
 			side.Position = UDim2.new(0, 0, 1, -NAV)
 			side.Size = UDim2.new(1, 0, 0, NAV)
 			sideLine.Position = UDim2.new()
@@ -3509,7 +3738,7 @@ function Lib:CreateWindow(o)
 			tabList.ScrollingDirection = Enum.ScrollingDirection.X
 			tabList.CanvasSize = UDim2.fromOffset(n * each, 0)
 		else
-			local SIDE = w < 560 and 132 or 164
+			local SIDE = w < 560 and 144 or 176
 			side.Position = UDim2.new()
 			side.Size = UDim2.new(0, SIDE, 1, 0)
 			sideLine.Position = UDim2.new(1, -1, 0, 0)
@@ -3522,7 +3751,7 @@ function Lib:CreateWindow(o)
 			win.Content.Position = UDim2.fromOffset(SIDE, 0)
 			win.Content.Size = UDim2.new(1, -SIDE, 1, 0)
 			contentW = w - SIDE
-			local tabH = TOUCH and 38 or 28
+			local tabH = TOUCH and 40 or 34
 			for _, t in ipairs(win.Tabs) do
 				t.Button.Size = UDim2.new(1, 0, 0, tabH)
 				t._layout(false)
@@ -3548,9 +3777,7 @@ function Lib:CreateWindow(o)
 		end
 	end
 	win._onTab = function(tab)
-		if not win._bottom then
-			title.Text = tab.Name
-		end
+		showHeading(tab, true)
 	end
 	win:_relayout()
 	win._clip = clip

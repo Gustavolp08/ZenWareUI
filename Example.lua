@@ -41,7 +41,7 @@ local Window = ZenWare:CreateWindow({
 
 ---------------------------------------------------------------- Main
 Window:AddCategory("General")
-local Main = Window:AddTab("Main")
+local Main = Window:AddTab("Main", "house")
 
 local Controls = Main:AddSection("Controls", "Left")
 Controls:AddLabel("Basic elements of the library.")
@@ -140,7 +140,7 @@ Look:AddButton({
 	end,
 })
 Look:AddToggle({
-	Name = "Rainbow top bar",
+	Name = "Rainbow",
 	Default = false,
 	Callback = function(on)
 		ZenWare:SetRainbow(on)
@@ -159,7 +159,7 @@ Look:AddSlider({
 
 ---------------------------------------------------------------- Player (3D avatar)
 Window:AddCategory("Visuals")
-local Player = Window:AddTab("Player")
+local Player = Window:AddTab("Player", "user")
 local Avatar = Player:AddSection("Avatar 3D")
 local view = Avatar:AddAvatar({ Height = 260, AutoRotate = true }) -- local user by default
 Avatar:AddTextbox({
@@ -193,7 +193,7 @@ Avatar:AddToggle({
 })
 
 ---------------------------------------------------------------- Stats (graphs)
-local Stats = Window:AddTab("Stats")
+local Stats = Window:AddTab("Stats", "chart-column")
 local Graphs = Stats:AddSection("Live graphs")
 -- no Max on purpose: the scale adjusts itself, so 320+ FPS fits too
 local fpsGraph = Graphs:AddGraph({ Name = "FPS", Type = "Line", Min = 0, Suffix = " fps" })

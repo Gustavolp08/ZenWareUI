@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-2.1.0-ecc96e)
+![version](https://img.shields.io/badge/version-2.3.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -18,7 +18,7 @@ UI library for Roblox (Luau), for PC and mobile.
 - Two-column sections, sidebar categories, element search
 - Touch support: bottom tabs on narrow screens, swipes scroll without moving sliders, on-screen keybind buttons, floating open button
 - Themes: `Zen` (default), `Midnight`, `Lime`, `Violet`, `Dark+`, `White`, `Demon`, plus custom themes and accent color
-- Notifications, watermark (FPS / ping), live graphs, 3D avatar viewer, ready-made settings tab
+- Theme-colored notifications that follow rainbow mode, tab icons, animated search, watermark (FPS / ping), live graphs, 3D avatar viewer, ready-made settings tab
 
 ## Install
 
@@ -53,6 +53,12 @@ Window:AddSettingsTab()
 ```
 
 A full example with every element is in [`Example.lua`](Example.lua). The menu key is `RightShift`.
+
+## Tab icons
+
+`Window:AddTab(name, icon)`. `icon` is a name below or your own asset id. Icons are from [Lucide](https://lucide.dev).
+
+`house`, `layout-dashboard`, `user`, `users`, `eye`, `crosshair`, `swords`, `shield`, `zap`, `rocket`, `activity`, `chart-column`, `chart-line`, `settings`, `sliders-horizontal`, `wrench`, `palette`, `sparkles`, `star`, `heart`, `crown`, `flame`, `gem`, `gift`, `map`, `map-pin`, `compass`, `globe`, `gamepad-2`, `bug`, `code`, `terminal`, `package`, `shopping-cart`, `bell`, `info`, `folder`, `save`, `key`, `lock`, `search`, `target`, `car`, `sword`, `skull`, `ghost`, `bot`, `music`, `image`, `list`, `circle-check`, `circle-alert`, `circle-x`, `user-round`, `scan-eye`, `move`, `gauge`, `wand-sparkles`, `bolt`, `folder-open`, `backpack`, `trophy`, `paintbrush`, `monitor`, `smartphone`, `mouse-pointer-2`, `footprints`, `plane`, `locate-fixed`, `power`
 
 ## Loading screen
 
