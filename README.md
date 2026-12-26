@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-2.6.0-ecc96e)
+![version](https://img.shields.io/badge/version-2.8.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -14,7 +14,7 @@ UI library for Roblox (Luau), for PC and mobile.
 - Animated loading screen: logo pop-in, breathing, blink and pulse on finish
 - Unfold and fold menu animation, tab switch and control animations
 - Logo slot (menu, watermark, open button): `ZenWare.Logo = id`
-- Loading sound (`Sound = id`) and optional end-of-year fireworks (`Festive = true` or `ZenWare:Fireworks(seconds)`)
+- Loading sound (`Sound = id`) and optional seasonal effects (`Effect = "fireworks" | "winter" | "valentine"`, off by default)
 - Two-column sections, sidebar categories, element search
 - Touch support: bottom tabs on narrow screens, swipes scroll without moving sliders, on-screen keybind buttons, floating open button
 - Themes: `Zen` (default), `Midnight`, `Lime`, `Violet`, `Dark+`, `White`, `Demon`, plus custom themes and accent color
@@ -62,7 +62,7 @@ A full example with every element is in [`Example.lua`](Example.lua). The menu k
 
 ## Loading screen
 
-`CreateLoader({ Title, VersionTag, Subtitle, Text, Message, Sound, Volume, Festive, FestiveTime, Background, Accent, Fullscreen })` returns `:Set(0..1, text)`, `:Fail(text)`, `:Finish(text)` and `:Destroy()`.
+`CreateLoader({ Title, VersionTag, Subtitle, Text, Message, Sound, Volume, Effect, EffectTime, Background, Accent, Fullscreen })` returns `:Set(0..1, text)`, `:Fail(text)`, `:Finish(text)` and `:Destroy()`.
 
 The loading screen draws a "Z". To use an image instead, follow the commented block `TROCAR O "Z" PELA LOGO` inside `CreateLoader`.
 
@@ -72,7 +72,7 @@ The loading screen draws a "Z". To use an image instead, follow the commented bl
 
 Methods: `AddCategory`, `AddTab`, `AddSettingsTab`, `SelectTab`, `Filter`, `Toggle`, `SetScale`, `Notify`, `Destroy`.
 
-Library: `CreateLoader`, `Fireworks`, `CreateWindow`, `Notify`, `SetTheme`, `RegisterTheme`, `SetAccent`, `ResetAccent`, `GetAccent`, `SetRainbow`, `CreateWatermark`, `SetWatermarkVisible`, `Unload`.
+Library: `CreateLoader`, `PlayEffect`, `StopEffect`, `CreateWindow`, `Notify`, `SetTheme`, `RegisterTheme`, `SetAccent`, `ResetAccent`, `GetAccent`, `SetRainbow`, `CreateWatermark`, `SetWatermarkVisible`, `Unload`.
 
 ## Elements
 
@@ -183,3 +183,33 @@ Lists every toggle that is on and every active Toggle/Hold/Always keybind, with 
 
 Per control: `HUD = false`, `HudName = "Short"`, `Icon = "crosshair"`, `HudValue = function() return "120" end`.
 `ZenWare:SetHUD(false)`, `ZenWare:ClearPins()`, `ZenWare:RefreshHUD()`.
+
+## Customize
+
+Settings > Customize: menu title, background image, image visibility, panel opacity, image fit and font. All saved in configs.
+
+The background accepts a **decal id or an image id**: the library checks the asset type and builds the right address.
+
+```lua
+Window:SetBackground(123456789)
+Window:SetBackgroundVisibility(0.45)
+Window:SetPanelOpacity(0.75)
+Window:SetTitle("My Hub")
+ZenWare:SetFont("Gotham")
+```
+
+**Unload UI** turns every toggle off and removes every screen of the library. Closing the last window with the X does the same.
+
+## Seasonal effects (off by default)
+
+```lua
+ZenWare:PlayEffect("fireworks", 7)  -- or "confetti"
+ZenWare:PlayEffect("winter", 12)    -- or "snow"
+ZenWare:PlayEffect("valentine", 10)
+ZenWare:StopEffect()
+
+ZenWare:CreateLoader({ Title = "ZenWare", Effect = "winter" })
+ZenWare:CreateWindow({ Title = "ZenWare V2", Effect = "valentine", EffectTime = 8 })
+```
+
+The loading screen is now a compact card. `Fullscreen = true` dims the game behind it.

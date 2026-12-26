@@ -33,7 +33,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "2.6.0",
+	Version = "2.8.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -546,6 +546,15 @@ local function makeGui(name, order, ignoreInset)
 	gui.IgnoreGuiInset = ignoreInset == true
 	gui.Parent = playerGui
 	return gui
+end
+
+function X.sweep()
+	local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+	for _, gui in ipairs(playerGui:GetChildren()) do
+		if string.sub(gui.Name, 1, 10) == "ZenWareUI_" then
+			gui:Destroy()
+		end
+	end
 end
 
 local function hoverRow(f)
@@ -1083,8 +1092,12 @@ function Lib:Notify(o)
 end
 
 ---------------------------------------------------------------------------
--- FIREWORKS (optional, end of year)
---   ZenWare:Fireworks(6)   -- seconds; never blocks clicks or taps
+-- SEASONAL EFFECTS (all optional, nothing runs unless your script asks)
+--   ZenWare:PlayEffect("fireworks", 6)  -- end of year
+--   ZenWare:PlayEffect("winter", 12)    -- snow
+--   ZenWare:PlayEffect("valentine", 10) -- hearts
+--   ZenWare:StopEffect()
+-- Seconds are optional. They never block clicks or taps.
 ---------------------------------------------------------------------------
 function Lib:Fireworks(duration)
 	duration = duration or 5
@@ -1222,14 +1235,139 @@ function Lib:Fireworks(duration)
 	return stop
 end
 
+-- snow falls and sways, hearts rise; both fade out when the time is over
+function X.drift(kind, duration)
+	if Lib._fireworks then
+		Lib._fireworks()
+	end
+	local hearts = kind == "valentine"
+	local gui = makeGui("Effect", 2100, true)
+	local sky = gui.AbsoluteSize
+	if sky.X <= 0 then
+		local cam = workspace.CurrentCamera
+		sky = cam and cam.ViewportSize or Vector2.new(1280, 720)
+	end
+	local random = Random.new()
+	local colors = hearts
+			and { rgb(255, 92, 122), rgb(255, 130, 170), rgb(230, 50, 90), rgb(255, 176, 196) }
+		or { rgb(255, 255, 255), rgb(214, 234, 255), rgb(190, 220, 255) }
+	local count = hearts and (TOUCH and 24 or 45) or (TOUCH and 55 or 120)
+	local parts = {}
+
+	-- anywhere = true spreads the first batch over the screen
+	-- spread = distance outside the screen, so the first ones do not enter in a line
+	local function place(part, anywhere, spread)
+		part.x = random:NextNumber(0, sky.X)
+		if anywhere then
+			part.y = random:NextNumber(0, sky.Y)
+		else
+			local off = 20 + random:NextNumber(0, spread or 30)
+			part.y = hearts and (sky.Y + off) or -off
+		end
+		part.speed = hearts and random:NextNumber(50, 120) or random:NextNumber(35, 100)
+		part.sway = random:NextNumber(10, 34)
+		part.phase = random:NextNumber(0, 6.28)
+		part.alpha = random:NextNumber(0.05, 0.45)
+	end
+
+	for i = 1, count do
+		local color = colors[random:NextInteger(1, #colors)]
+		local f, prop
+		if hearts then
+			local size = random:NextInteger(14, 30)
+			f = new("TextLabel", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Size = UDim2.fromOffset(size + 6, size + 6),
+				BackgroundTransparency = 1,
+				Text = utf8.char(0x2665),
+				Font = FONT_BOLD,
+				TextSize = size,
+				TextColor3 = color,
+				Parent = gui,
+			})
+			prop = "TextTransparency"
+		else
+			local size = random:NextInteger(3, 8)
+			f = new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Size = UDim2.fromOffset(size, size),
+				BackgroundColor3 = color,
+				BorderSizePixel = 0,
+				Parent = gui,
+			})
+			new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = f })
+			prop = "BackgroundTransparency"
+		end
+		local part = { f = f, prop = prop }
+		place(part, i <= count / 2, sky.Y * 0.7)
+		parts[i] = part
+	end
+
+	local elapsed, conn = 0, nil
+	local function stop()
+		if conn then
+			conn:Disconnect()
+			conn = nil
+			Lib._fireworks = nil
+			gui:Destroy()
+		end
+	end
+	conn = RunService.RenderStepped:Connect(function(dt)
+		dt = math.min(dt, 0.05)
+		elapsed = elapsed + dt
+		if elapsed >= duration then
+			stop()
+			return
+		end
+		local fade = math.clamp(math.min(elapsed / 0.6, (duration - elapsed) / 1.2), 0, 1)
+		for _, part in ipairs(parts) do
+			part.y = part.y + (hearts and -part.speed or part.speed) * dt
+			local gone
+			if hearts then
+				gone = part.y < -24
+			else
+				gone = part.y > sky.Y + 24
+			end
+			if gone then
+				place(part, false)
+			end
+			part.f.Position = UDim2.fromOffset(part.x + math.sin(elapsed * 1.4 + part.phase) * part.sway, part.y)
+			part.f[part.prop] = 1 - (1 - part.alpha) * fade
+		end
+	end)
+	Lib._fireworks = stop
+	return stop
+end
+
+-- name: "fireworks" (or "confetti"), "winter" (or "snow"), "valentine"
+function Lib:PlayEffect(name, duration)
+	name = string.lower(tostring(name or ""))
+	if name == "fireworks" or name == "confetti" then
+		return Lib:Fireworks(duration or 7)
+	elseif name == "winter" or name == "snow" then
+		return X.drift("winter", duration or 10)
+	elseif name == "valentine" then
+		return X.drift("valentine", duration or 10)
+	end
+	warn("[ZenWareUI] unknown effect: " .. name)
+	return nil
+end
+
+function Lib:StopEffect()
+	if Lib._fireworks then
+		Lib._fireworks()
+	end
+end
+
 ---------------------------------------------------------------------------
 -- LOADING SCREEN
 --   local loader = ZenWare:CreateLoader({ Title = "ZenWare", Logo = id })
 --   loader:Set(0.5, "loading config...")   -- 0..1
 --   loader:Finish()                        -- yields until it is gone
 -- Options: Title, VersionTag, Subtitle, Text,
---          Sound (audio id), Volume, Festive (fireworks), Message,
---          Background, Accent, Fullscreen (default true)
+--          Sound (audio id), Volume, Message, Background, Accent,
+--          Effect ("fireworks" | "winter" | "valentine"; none by default),
+--          EffectTime, Fullscreen (dims the whole screen; default false)
 -- Colors are fixed (brand colors), they do not follow the menu theme.
 ---------------------------------------------------------------------------
 function Lib:CreateLoader(o)
@@ -1241,7 +1379,7 @@ function Lib:CreateLoader(o)
 	local accent = o.Accent or Lib.Themes.Zen.Accent
 	local dim = rgb(132, 132, 142)
 	local line = rgb(44, 44, 52)
-	local full = o.Fullscreen ~= false
+	local full = o.Fullscreen == true
 
 	local gui = makeGui("Loader", 2000, full)
 	if full then
@@ -1258,22 +1396,52 @@ function Lib:CreateLoader(o)
 		return inst
 	end
 
-	local back = fadable(new("Frame", {
+	local CARD_W, CARD_H = 440, 176
+	if full then
+		fadable(new("Frame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = Color3.new(0, 0, 0),
+			BorderSizePixel = 0,
+			Active = true,
+			Parent = gui,
+		}), "BackgroundTransparency", 0.35)
+	end
+	local holder_ = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = full and UDim2.fromScale(1, 1) or UDim2.fromOffset(360, 380),
+		Size = UDim2.fromOffset(CARD_W, CARD_H),
+		BackgroundTransparency = 1,
+		Parent = gui,
+	})
+	X.shadow(holder_, 12)
+	for _, ring in ipairs(holder_:GetChildren()) do
+		local edge = ring:FindFirstChildOfClass("UIStroke")
+		fadable(edge, "Transparency", edge.Transparency)
+	end
+	local back = fadable(new("Frame", {
+		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = bg,
 		BorderSizePixel = 0,
-		Active = true, -- blocks taps to the game while loading
-		Parent = gui,
+		ClipsDescendants = true,
+		Active = true,
+		Parent = holder_,
 	}), "BackgroundTransparency")
-	if not full then
-		corner(back, 6)
-	end
+	new("UICorner", { CornerRadius = UDim.new(0, 12), Parent = back })
+	fadable(new("UIStroke", { Color = line, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = back }), "Transparency")
+	local topLine = fadable(new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 0),
+		Size = UDim2.fromOffset(0, 2),
+		BackgroundColor3 = accent,
+		BorderSizePixel = 0,
+		ZIndex = 5,
+		Parent = back,
+	}), "BackgroundTransparency")
+	tween(topLine, 0.8, { Size = UDim2.new(1, -40, 0, 2) })
 
 	-- slow motes drifting upward behind everything
 	local motes = {}
-	for i = 1, (TOUCH and 12 or 22) do
+	for i = 1, (TOUCH and 8 or 14) do
 		local size = 2 + i % 3
 		local m = new("Frame", {
 			Size = UDim2.fromOffset(size, size),
@@ -1283,30 +1451,30 @@ function Lib:CreateLoader(o)
 			Parent = back,
 		})
 		new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = m })
-		fadable(m, "BackgroundTransparency", 0.55 + (i % 4) * 0.1)
+		fadable(m, "BackgroundTransparency", 0.7 + (i % 4) * 0.07)
 		table.insert(motes, { f = m, x = (i * 0.618) % 1, y = (i * 0.377) % 1, speed = 0.02 + (i % 5) * 0.008 })
 	end
 
 	local content = new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(320, 362),
+		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
+		ZIndex = 2,
 		Parent = back,
 	})
-	local scale = new("UIScale", { Scale = 0.94, Parent = content })
-	-- short landscape phones
+	-- the whole card scales: it shrinks on narrow phones
+	local scale = new("UIScale", { Scale = 0.92, Parent = holder_ })
 	local areaY = gui.AbsoluteSize.Y
 	local areaX = gui.AbsoluteSize.X
 	local fit = 1
 	if areaY > 0 then
-		fit = math.min(1, areaY / 376, areaX / 340)
+		fit = math.min(1, (areaX - 24) / CARD_W, (areaY - 24) / CARD_H)
 	end
 
+	local LOGO = Vector2.new(68, 68) -- center of the ring inside the card
 	local function circle(parent, size)
 		local f = new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, 0, 0, 70),
+			Position = UDim2.fromOffset(LOGO.X, LOGO.Y),
 			Size = UDim2.fromOffset(size, size),
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
@@ -1318,8 +1486,8 @@ function Lib:CreateLoader(o)
 	end
 
 	-- static track + spinning arc around the logo
-	fadable(new("UIStroke", { Color = line, Thickness = 2, Parent = circle(content, 136) }), "Transparency")
-	local arc = fadable(new("UIStroke", { Color = accent, Thickness = 2, Parent = circle(content, 136) }), "Transparency")
+	fadable(new("UIStroke", { Color = line, Thickness = 2, Parent = circle(content, 84) }), "Transparency")
+	local arc = fadable(new("UIStroke", { Color = accent, Thickness = 2, Parent = circle(content, 84) }), "Transparency")
 	local arcGrad = new("UIGradient", {
 		Transparency = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 0),
@@ -1334,12 +1502,12 @@ function Lib:CreateLoader(o)
 	local mark, markProp
 	mark = fadable(new("TextLabel", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0, 70),
-		Size = UDim2.fromOffset(100, 100),
+		Position = UDim2.fromOffset(LOGO.X, LOGO.Y),
+		Size = UDim2.fromOffset(64, 64),
 		BackgroundTransparency = 1,
 		Text = "Z",
 		Font = FONT_BOLD,
-		TextSize = 76,
+		TextSize = 48,
 		TextColor3 = accent,
 		Parent = content,
 	}), "TextTransparency")
@@ -1352,8 +1520,8 @@ function Lib:CreateLoader(o)
 	--[[
 	mark = fadable(new("ImageLabel", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.new(0.5, 0, 0, 70),
-		Size = UDim2.fromOffset(124, 124),
+		Position = UDim2.fromOffset(LOGO.X, LOGO.Y),
+		Size = UDim2.fromOffset(76, 76),
 		BackgroundTransparency = 1,
 		Image = "rbxthumb://type=Asset&id=0&w=420&h=420", -- decal ou image ID
 		ScaleType = Enum.ScaleType.Fit,
@@ -1372,38 +1540,40 @@ function Lib:CreateLoader(o)
 		end
 	end)
 
-	local function text(y, h, str, size, color, font, align)
+	local function text(x, y, w, h, str, size, color, font, align)
 		return fadable(new("TextLabel", {
-			Position = UDim2.fromOffset(0, y),
-			Size = UDim2.new(1, 0, 0, h),
+			Position = UDim2.fromOffset(x, y),
+			Size = UDim2.fromOffset(w, h),
 			BackgroundTransparency = 1,
 			Text = str,
 			Font = font or FONT,
 			TextSize = size,
 			TextColor3 = color,
-			TextXAlignment = align or Enum.TextXAlignment.Center,
+			TextXAlignment = align or Enum.TextXAlignment.Left,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			Parent = content,
 		}), "TextTransparency")
 	end
 
-	-- big name with the version in the accent color
+	-- big name with the version in the accent color, beside the logo
 	local name = o.Title or "ZenWare"
 	local tag = o.VersionTag or "V2"
-	local title = text(182, 58, string.format('%s <font color="#%s">%s</font>', name, accent:ToHex(), tag), 48, rgb(240, 238, 232), FONT_BOLD)
+	local subtitleText = o.Subtitle or ""
+	local titleY = subtitleText == "" and 48 or 38
+	local title = text(134, titleY + 12, CARD_W - 154, 40, string.format('%s <font color="#%s">%s</font>', name, accent:ToHex(), tag), 36, rgb(240, 238, 232), FONT_BOLD)
 	title.RichText = true
 	title.TextTruncate = Enum.TextTruncate.None
 	title.TextScaled = true
-	new("UITextSizeConstraint", { MaxTextSize = 48, Parent = title })
-	local subtitle = text(242, 16, o.Subtitle or "", 13, dim)
-	tween(title, 0.7, { Position = UDim2.fromOffset(0, 164) })
-	tween(subtitle, 0.9, { Position = UDim2.fromOffset(0, 226) })
-	local status = text(284, 16, o.Text or "loading...", 13, dim, FONT, Enum.TextXAlignment.Left)
-	local percent = text(284, 16, "0%", 13, accent, FONT_BOLD, Enum.TextXAlignment.Right)
+	new("UITextSizeConstraint", { MaxTextSize = 36, Parent = title })
+	local subtitle = text(136, titleY + 52, CARD_W - 156, 16, subtitleText, 13, dim)
+	tween(title, 0.7, { Position = UDim2.fromOffset(134, titleY) })
+	tween(subtitle, 0.9, { Position = UDim2.fromOffset(136, titleY + 42) })
+	local status = text(24, 130, CARD_W - 100, 16, o.Text or "loading...", 13, dim)
+	local percent = text(CARD_W - 74, 130, 50, 16, "0%", 13, accent, FONT_BOLD, Enum.TextXAlignment.Right)
 
 	local bar = fadable(new("Frame", {
-		Position = UDim2.fromOffset(0, 312),
-		Size = UDim2.new(1, 0, 0, 5),
+		Position = UDim2.fromOffset(24, 154),
+		Size = UDim2.new(1, -48, 0, 4),
 		BackgroundColor3 = line,
 		BorderSizePixel = 0,
 		Parent = content,
@@ -1433,7 +1603,7 @@ function Lib:CreateLoader(o)
 	for i = 1, 2 do
 		local d = new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Size = UDim2.fromOffset(7, 7),
+			Size = UDim2.fromOffset(5, 5),
 			BackgroundColor3 = accent,
 			BorderSizePixel = 0,
 			ZIndex = 4,
@@ -1458,8 +1628,10 @@ function Lib:CreateLoader(o)
 		sound:Play()
 	end
 
-	if o.Festive then
-		Lib:Fireworks(o.FestiveTime or 7)
+	-- off unless asked for (Festive = true is the old name for fireworks)
+	local effect = o.Effect or (o.Festive and "fireworks")
+	if effect then
+		Lib:PlayEffect(effect, o.EffectTime or o.FestiveTime)
 	end
 
 	local function fade(visible, time)
@@ -1477,7 +1649,7 @@ function Lib:CreateLoader(o)
 		clock = clock + dt
 		for i, d in ipairs(orbit) do
 			local angle = clock * 2.2 + (i - 1) * math.pi
-			d.Position = UDim2.new(0.5, math.cos(angle) * 80, 0, 70 + math.sin(angle) * 80)
+			d.Position = UDim2.fromOffset(LOGO.X + math.cos(angle) * 50, LOGO.Y + math.sin(angle) * 50)
 		end
 		for _, m in ipairs(motes) do
 			m.y = (m.y - m.speed * dt) % 1
@@ -1558,32 +1730,34 @@ function Lib:CreateLoader(o)
 		if done then
 			return
 		end
-		local pulse = circle(content, 136)
+		local pulse = circle(content, 84)
 		local pulseStroke = new("UIStroke", { Color = accent, Thickness = 3, Parent = pulse })
-		tween(pulse, 0.55, { Size = UDim2.fromOffset(250, 250) })
+		tween(pulse, 0.55, { Size = UDim2.fromOffset(150, 150) })
 		tween(pulseStroke, 0.55, { Transparency = 1, Thickness = 1 })
 		tween(markScale, 0.25, { Scale = 1 })
 
-		-- thank-you line under the bar
+		-- the thank-you line takes the place of the status
 		local thanks = new("TextLabel", {
-			Position = UDim2.fromOffset(0, 352),
-			Size = UDim2.new(1, 0, 0, 22),
+			Position = UDim2.fromOffset(24, 136),
+			Size = UDim2.new(1, -48, 0, 18),
 			BackgroundTransparency = 1,
 			Text = o.Message or "thanks for the support, boss",
 			Font = FONT_BOLD,
-			TextSize = 16,
+			TextSize = 15,
 			TextColor3 = accent,
 			TextTransparency = 1,
 			Parent = content,
 		})
-		tween(thanks, 0.5, { TextTransparency = 0, Position = UDim2.fromOffset(0, 334) })
+		tween(status, 0.2, { TextTransparency = 1 })
+		tween(percent, 0.2, { TextTransparency = 1 })
+		tween(thanks, 0.5, { TextTransparency = 0, Position = UDim2.fromOffset(24, 130) })
 		table.insert(fades, { thanks, "TextTransparency", 0 })
 		task.wait(2)
 		if done then
 			return
 		end
 		fade(false, 0.35)
-		tween(scale, 0.35, { Scale = fit * 1.1 })
+		tween(scale, 0.35, { Scale = fit * 1.06 })
 		task.wait(0.37)
 		loader:Destroy()
 	end
@@ -2541,6 +2715,90 @@ function X.clean(name)
 	return string.sub(name, 1, 32)
 end
 
+---------------------------------------------------------------------------
+-- LOOK: background image, panel opacity, font, title
+---------------------------------------------------------------------------
+X.fonts = {
+	["Builder Sans"] = { "BuilderSansMedium", "BuilderSansBold" },
+	["Gotham"] = { "GothamMedium", "GothamBold" },
+	["Ubuntu"] = { "Ubuntu", "Ubuntu" },
+	["Code"] = { "Code", "Code" },
+	["Michroma"] = { "Michroma", "Michroma" },
+}
+X.fontOrder = { "Builder Sans", "Gotham", "Ubuntu", "Code", "Michroma" }
+X.fits = { "Crop", "Fit", "Stretch", "Tile" }
+
+function Lib:SetFont(name)
+	local pair = X.fonts[name]
+	if not pair then
+		return false
+	end
+	local oldRegular, oldBold = FONT, FONT_BOLD
+	FONT, FONT_BOLD = Enum.Font[pair[1]], Enum.Font[pair[2]]
+	local playerGui = LocalPlayer:WaitForChild("PlayerGui")
+	for _, gui in ipairs(playerGui:GetChildren()) do
+		if string.sub(gui.Name, 1, 10) == "ZenWareUI_" then
+			for _, d in ipairs(gui:GetDescendants()) do
+				if d.ClassName == "TextLabel" or d.ClassName == "TextButton" or d.ClassName == "TextBox" then
+					if d.Font == oldBold and oldBold ~= oldRegular then
+						d.Font = FONT_BOLD
+					elseif d.Font == oldRegular then
+						d.Font = FONT
+					end
+				end
+			end
+		end
+	end
+	Lib.FontName = name
+	return true
+end
+
+-- Accepts 123, "123", "rbxassetid://123" or a library link. A decal id is not
+-- an image id, so the asset type is checked and the right address is built.
+-- Yields. Returns: address, kind ("image", "decal" or "thumbnail"), or nil, reason.
+function X.resolveImage(value)
+	local id = tonumber(string.match(tostring(value or ""), "%d+"))
+	if not id or id <= 0 then
+		return nil, "That is not an asset id."
+	end
+	local thumb = "rbxthumb://type=Asset&id=" .. id .. "&w=420&h=420"
+	local ok, info = pcall(function()
+		return game:GetService("MarketplaceService"):GetProductInfo(id)
+	end)
+	local kind = ok and type(info) == "table" and info.AssetTypeId
+	if kind == 1 then -- Image
+		return "rbxassetid://" .. id, "image"
+	end
+	if kind == 13 then -- Decal: executors can open it and read the image inside
+		local found, texture = pcall(function()
+			return game:GetObjects("rbxassetid://" .. id)[1].Texture
+		end)
+		if found and type(texture) == "string" and texture ~= "" then
+			return texture, "decal"
+		end
+		return thumb, "thumbnail"
+	end
+	if kind then
+		return nil, "This id is not an image or a decal."
+	end
+	return thumb, "thumbnail" -- type unknown: the thumbnail works for both
+end
+
+function X.paintPanels(win)
+	local seeThrough = win.Look.Image ~= "" and (1 - win.Look.Panels) or 0
+	for i = #win._panels, 1, -1 do
+		local panel = win._panels[i]
+		panel.BackgroundTransparency = seeThrough
+	end
+end
+
+function X.panel(win, inst)
+	if win._panels then
+		table.insert(win._panels, inst)
+		X.paintPanels(win)
+	end
+end
+
 function Container:AddSection(name, side)
 	local parent, order = self.Frame, nil
 	if self.Tab == self then
@@ -2583,6 +2841,8 @@ function Container:AddSection(name, side)
 	})
 	title.BackgroundTransparency = 0
 	bind(title, "BackgroundColor3", "Surface")
+	X.panel(self.Window, box)
+	X.panel(self.Window, title)
 	local group = { Frame = wrap, Name = string.lower(tostring(name or "")) }
 	return setmetatable({ Window = self.Window, Tab = self.Tab, Frame = box, Group = group, _order = 0 }, Container)
 end
@@ -2727,6 +2987,9 @@ function Container:AddToggle(o)
 		Lib.Flags[o.Flag] = state
 	end
 	X.option(self, o, "toggle", obj)
+	if self.Window._toggles then
+		table.insert(self.Window._toggles, obj)
+	end
 	if o.HUD ~= false then
 		table.insert(X.features, {
 			Window = self.Window,
@@ -4273,6 +4536,79 @@ function Window:Destroy()
 	end
 end
 
+-- id of a decal or image; "" or nil removes it. done(ok, message) is optional.
+function Window:SetBackground(value, done)
+	local text = tostring(value or "")
+	self._bgRequest = (self._bgRequest or 0) + 1
+	local mine = self._bgRequest
+	if text == "" or text == "0" then
+		self.Look.Image = ""
+		self._background.Image = ""
+		self._background.Visible = false
+		X.paintPanels(self)
+		if done then
+			done(true, "Background removed.")
+		end
+		return
+	end
+	local previous = self.Look.Image
+	self.Look.Image = text -- recorded now, so a config saved meanwhile has it
+	task.spawn(function()
+		local address, kind = X.resolveImage(text)
+		-- a newer request (or a closed menu) wins over this one
+		if self._bgRequest ~= mine or not self._background.Parent then
+			return
+		end
+		if not address then
+			self.Look.Image = previous
+			X.paintPanels(self)
+			if done then
+				done(false, kind)
+			end
+			return
+		end
+		self._background.Image = address
+		self._background.ImageTransparency = 1
+		self._background.Visible = true
+		tween(self._background, 0.5, { ImageTransparency = 1 - self.Look.Visibility })
+		X.paintPanels(self)
+		if done then
+			done(true, "Background loaded as " .. kind .. ".")
+		end
+	end)
+end
+
+function Window:SetBackgroundVisibility(n)
+	self.Look.Visibility = math.clamp(tonumber(n) or 0.45, 0.05, 1)
+	self._background.ImageTransparency = 1 - self.Look.Visibility
+end
+
+function Window:SetPanelOpacity(n)
+	self.Look.Panels = math.clamp(tonumber(n) or 0.75, 0.2, 1)
+	X.paintPanels(self)
+end
+
+function Window:SetBackgroundFit(name)
+	if not table.find(X.fits, name) then
+		return
+	end
+	self.Look.Fit = name
+	self._background.ScaleType = Enum.ScaleType[name]
+	self._background.TileSize = UDim2.fromOffset(160, 160)
+end
+
+function Window:SetTitle(text)
+	text = string.sub(tostring(text or ""), 1, 24)
+	if text == "" then
+		return
+	end
+	self.Look.Title = text
+	self._brand.Text = text
+	if Lib._wm then
+		Lib._wm:SetTitle(text)
+	end
+end
+
 function Window:ListConfigs()
 	local dir, out = X.folder(self), {}
 	local paths = {}
@@ -4301,6 +4637,8 @@ function Window:SaveConfig(name)
 	if name == "" then
 		return false, "Type a config name first."
 	end
+	-- the font may have been changed from code, not from the menu
+	self.Look.Font = Lib.FontName or self.Look.Font
 	local data = { options = {}, ui = {
 		theme = Lib.CurrentTheme,
 		accent = Lib.AccentOverride and Lib.AccentOverride:ToHex() or false,
@@ -4314,6 +4652,7 @@ function Window:SaveConfig(name)
 		hudPos = X.hudPos and { x = X.hudPos.x, y = X.hudPos.y } or false,
 		hudFolded = X.hudCollapsed == true,
 		pins = X.pins,
+		look = self.Look,
 	} }
 	for _, opt in ipairs(self._options) do
 		data.options[opt.Key] = X.encode(opt.Kind, opt.Obj)
@@ -4382,6 +4721,18 @@ function Window:LoadConfig(name)
 		end
 	end
 	X.placeDeck()
+	local look = ui.look
+	if type(look) == "table" then
+		safe(function()
+			self:SetBackgroundVisibility(look.Visibility)
+			self:SetPanelOpacity(look.Panels)
+			self:SetBackgroundFit(look.Fit)
+			Lib:SetFont(look.Font)
+			self.Look.Font = Lib.FontName or self.Look.Font
+			self:SetTitle(look.Title)
+			self:SetBackground(look.Image)
+		end)
+	end
 	if type(ui.hud) == "boolean" then
 		Lib:SetHUD(ui.hud)
 	end
@@ -4649,6 +5000,75 @@ function Window:AddSettingsTab()
 			Lib:ClearPins()
 		end,
 	})
+	local custom = tab:AddSection("Customize", "Left")
+	local titleBox = custom:AddTextbox({
+		NoSave = true,
+		Name = "Menu title",
+		Default = self.Look.Title,
+		Callback = function(text)
+			self:SetTitle(text)
+		end,
+	})
+	local lastImage = self.Look.Image
+	local imageBox = custom:AddTextbox({
+		NoSave = true,
+		Name = "Background image (id)",
+		Placeholder = "decal or image id",
+		Tooltip = "Paste a decal or image id. Leave empty to remove the picture.",
+		Callback = function(text)
+			if text == lastImage then
+				return
+			end
+			lastImage = text
+			self:SetBackground(text, function(ok, message)
+				Lib:Notify({ Title = "Background", Content = message, Type = ok and "Success" or "Error" })
+			end)
+		end,
+	})
+	local visibility = custom:AddSlider({
+		NoSave = true,
+		Name = "Image visibility",
+		Min = 0.05,
+		Max = 1,
+		Default = self.Look.Visibility,
+		Increment = 0.05,
+		Callback = function(v)
+			self:SetBackgroundVisibility(v)
+		end,
+	})
+	local panels = custom:AddSlider({
+		NoSave = true,
+		Name = "Panel opacity",
+		Min = 0.2,
+		Max = 1,
+		Default = self.Look.Panels,
+		Increment = 0.05,
+		Tooltip = "How solid the panels are over the background image.",
+		Callback = function(v)
+			self:SetPanelOpacity(v)
+		end,
+	})
+	local fit = custom:AddDropdown({
+		NoSave = true,
+		Name = "Image fit",
+		Options = X.fits,
+		Default = self.Look.Fit,
+		Callback = function(v)
+			self:SetBackgroundFit(v)
+		end,
+	})
+	local font = custom:AddDropdown({
+		NoSave = true,
+		Name = "Font",
+		Options = X.fontOrder,
+		Default = self.Look.Font,
+		Callback = function(v)
+			if Lib:SetFont(v) then
+				self.Look.Font = v
+			end
+		end,
+	})
+
 	-- shows the values a loaded config applied, without firing callbacks again
 	self._syncSettings = function()
 		themeList:Set(Lib.CurrentTheme, true)
@@ -4662,6 +5082,15 @@ function Window:AddSettingsTab()
 		watermark:Set(Lib._wm ~= nil and Lib._wm.Visible, true)
 		bindList:Set(Lib.KeybindListVisible, true)
 		hudToggle:Set(Lib.HUDVisible, true)
+		-- the image is applied asynchronously: show what was asked for
+		local asked = self.Look.Image
+		lastImage = asked
+		imageBox:Set(asked)
+		titleBox:Set(self.Look.Title)
+		visibility:Set(self.Look.Visibility, true)
+		panels:Set(self.Look.Panels, true)
+		fit:Set(self.Look.Fit, true)
+		font:Set(self.Look.Font, true)
 	end
 
 	local sys = tab:AddSection("System", "Right")
@@ -4682,6 +5111,17 @@ end
 
 function Lib:CreateWindow(o)
 	o = o or {}
+	-- running the script again replaces the previous copy instead of stacking
+	if type(shared) == "table" then
+		local previous = shared.ZenWareUnload
+		if previous and previous ~= X.unloadSelf then
+			pcall(previous)
+		end
+		X.unloadSelf = X.unloadSelf or function()
+			Lib:Unload()
+		end
+		shared.ZenWareUnload = X.unloadSelf
+	end
 	if o.Logo then
 		Lib.Logo = o.Logo
 	end
@@ -4706,6 +5146,9 @@ function Lib:CreateWindow(o)
 		ConfigFolder = o.ConfigFolder or "ZenWareUI",
 		_options = {},
 		_keys = {},
+		_toggles = {},
+		_panels = {},
+		Look = { Image = "", Visibility = 0.45, Panels = 0.75, Fit = "Crop", Font = "Builder Sans", Title = o.Title or "ZenWare V2" },
 	}, Window)
 
 	local W = (o.Size and o.Size.X.Offset) or 720
@@ -4735,6 +5178,16 @@ function Lib:CreateWindow(o)
 	}, { BackgroundColor3 = "Background" })
 	X.shadow(main)
 	doubleBorder(main)
+	-- optional picture, above the window color and under everything else
+	local background = new("ImageLabel", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Crop,
+		Visible = false,
+		ZIndex = 0,
+		Parent = main,
+	})
+	win._background = background
 	local scale = new("UIScale", { Scale = targetScale() * 0.92, Parent = main })
 	tween(scale, 0.3, { Scale = targetScale() }, Enum.EasingStyle.Back)
 	win.Main, win.Scale = main, scale
@@ -4832,7 +5285,11 @@ function Lib:CreateWindow(o)
 			-- play the closing animation, then remove
 			win:Toggle(false)
 			task.delay(0.5, function()
-				win:Destroy()
+				if #Lib.Windows <= 1 then
+					Lib:Unload()
+				else
+					win:Destroy()
+				end
 			end)
 			return
 		end
@@ -4974,6 +5431,10 @@ function Lib:CreateWindow(o)
 	}, "SubText")
 
 	win.TabList = tabList
+	win._brand = brandName
+	X.panel(win, top)
+	X.panel(win, side)
+	X.panel(win, foot)
 
 	-- a sheet of background color that fades away (does not block input)
 	local function veil(parent, time)
@@ -5219,40 +5680,75 @@ function Lib:CreateWindow(o)
 	end
 
 	table.insert(Lib.Windows, win)
+	if o.Background then
+		win:SetBackground(o.Background)
+	end
+	if o.Effect then
+		Lib:PlayEffect(o.Effect, o.EffectTime)
+	end
 	return win
 end
 
 function Lib:Unload()
-	if Lib._fireworks then
-		Lib._fireworks()
+	if Lib._unloading then
+		return
 	end
-	if Lib._loader then
-		Lib._loader:Destroy()
-	end
-	for i = #Lib.Windows, 1, -1 do
-		Lib.Windows[i]:Destroy()
-	end
-	if Lib._wm then
-		Lib._wm:Destroy()
-	end
-	Lib.KeybindListVisible = false
-	Lib.HUDVisible = true
-	X.hudPos, X.hudRows, X.hudCount = nil, {}, 0
-	X.pins, X.bubbles, X.hudCollapsed, X.hudBorn = {}, {}, false, nil
-	for _, key in ipairs({ "listGui", "tipGui", "hudGui" }) do
-		if X[key] then
-			X[key]:Destroy()
-			X[key] = nil
+	Lib._unloading = true
+	-- every step is isolated: one failure must not leave the rest on screen
+	local function step(fn)
+		local ok, err = pcall(fn)
+		if not ok then
+			warn("[ZenWareUI] unload: " .. tostring(err))
 		end
 	end
-	if Lib._notifGui then
-		Lib._notifGui:Destroy()
-		Lib._notifGui, Lib._notifHolder = nil, nil
+	-- features are switched off first, so nothing keeps running without a menu
+	for _, win in ipairs(Lib.Windows) do
+		for _, toggle in ipairs(win._toggles) do
+			step(function()
+				if toggle:Get() then
+					toggle:Set(false)
+				end
+			end)
+		end
 	end
-	if Lib._step then
-		Lib._step:Disconnect()
-		Lib._step = nil
+	step(function()
+		if Lib._fireworks then
+			Lib._fireworks()
+		end
+	end)
+	step(function()
+		if Lib._loader then
+			Lib._loader:Destroy()
+		end
+	end)
+	for i = #Lib.Windows, 1, -1 do
+		local win = Lib.Windows[i]
+		step(function()
+			win:Destroy()
+		end)
 	end
+	Lib.Windows = {}
+	step(function()
+		if Lib._wm then
+			Lib._wm:Destroy()
+		end
+	end)
+	Lib.KeybindListVisible = false
+	Lib.HUDVisible = true
+	X.binds, X.features = {}, {}
+	X.hudPos, X.hudRows, X.hudCount = nil, {}, 0
+	X.pins, X.bubbles, X.hudCollapsed, X.hudBorn = {}, {}, false, nil
+	X.listGui, X.tipGui, X.hudGui = nil, nil, nil
+	Lib._notifGui, Lib._notifHolder, Lib._wm = nil, nil, nil
+	step(function()
+		if Lib._step then
+			Lib._step:Disconnect()
+			Lib._step = nil
+		end
+	end)
+	-- sweep every screen of the library, including ones left by an older run
+	step(X.sweep)
+	Lib._unloading = false
 end
 
 return Lib

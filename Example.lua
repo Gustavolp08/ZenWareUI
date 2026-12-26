@@ -10,7 +10,8 @@ local RunService = game:GetService("RunService")
 ---------------------------------------------------------------- your settings
 local LOGO_ID = 0 -- FILL: decal or image id for menu, watermark and open button (0 = shows a "Z")
 local LOADING_SOUND_ID = 0 -- FILL: audio id played by the loading screen (0 = silent)
-local FESTA_FIM_DE_ANO = true -- fireworks during the loading screen
+-- optional seasonal effect during the loading screen. nil = off (default)
+local EFEITO = nil -- "fireworks" | "winter" | "valentine"
 
 ZenWare.Logo = LOGO_ID
 
@@ -19,10 +20,10 @@ ZenWare.Logo = LOGO_ID
 local loader = ZenWare:CreateLoader({
 	Title = "ZenWare",
 	VersionTag = "V2",
-	Subtitle = FESTA_FIM_DE_ANO and "Boas festas e um feliz 2027!" or nil,
+	-- Subtitle = "Boas festas e um feliz 2027!",
 	Message = "thanks for the support, boss",
 	Sound = LOADING_SOUND_ID,
-	Festive = FESTA_FIM_DE_ANO,
+	Effect = EFEITO,
 })
 loader:Set(0.3, "loading modules...")
 task.wait(1.2)
@@ -36,6 +37,8 @@ local Window = ZenWare:CreateWindow({
 	Theme = "Zen", -- "Zen" | "Midnight" | "Lime" | "Violet" | "Dark+" | "White" | "Demon"
 	ToggleKey = Enum.KeyCode.RightShift,
 	-- Accent = Color3.fromRGB(0, 200, 120), -- optional: custom main color
+	-- Background = 123456789,              -- optional: decal or image id behind the menu
+	-- Effect = "winter",                   -- optional: effect when the menu opens
 	-- Rainbow = true,                       -- optional: animated rainbow top bar
 })
 
