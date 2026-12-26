@@ -19,6 +19,7 @@
 
 local Players = game:GetService("Players")
 local HttpService = game:GetService("HttpService")
+local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -33,7 +34,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "2.8.0",
+	Version = "3.1.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -1789,7 +1790,7 @@ end
 local function register(self, frame, name)
 	local tab = self.Tab
 	if tab and tab._items then
-		table.insert(tab._items, { Frame = frame, Name = string.lower(tostring(name or "")), Group = self.Group })
+		table.insert(tab._items, { Frame = frame, Name = string.lower(tostring(name or "")), Label = tostring(name or ""), Group = self.Group })
 	end
 end
 
@@ -2843,7 +2844,7 @@ function Container:AddSection(name, side)
 	bind(title, "BackgroundColor3", "Surface")
 	X.panel(self.Window, box)
 	X.panel(self.Window, title)
-	local group = { Frame = wrap, Name = string.lower(tostring(name or "")) }
+	local group = { Frame = wrap, Name = string.lower(tostring(name or "")), Title = tostring(name or "") }
 	return setmetatable({ Window = self.Window, Tab = self.Tab, Frame = box, Group = group, _order = 0 }, Container)
 end
 
@@ -2888,7 +2889,17 @@ function Container:AddButton(o)
 		end
 		b.BackgroundColor3 = TH().AccentDark
 		tween(b, 0.45, { BackgroundColor3 = TH().SurfaceAlt })
-		safe(o.Callback)
+		-- Confirm = "question" asks before running
+		if o.Confirm and self.Window.Confirm then
+			self.Window:Confirm({
+				Title = o.Name,
+				Text = type(o.Confirm) == "string" and o.Confirm or "Are you sure?",
+				Danger = o.Danger,
+				Callback = o.Callback,
+			})
+		else
+			safe(o.Callback)
+		end
 	end)
 	local obj = {}
 	function obj:SetText(t)
@@ -4331,6 +4342,10 @@ end
 
 function Window:SelectTab(tab, instant)
 	X.hideTip()
+	if not instant and self.Search and self.Search.Text ~= "" then
+		self.Search.Text = ""
+		self:_closeResults()
+	end
 	local from = self.CurrentTab and table.find(self.Tabs, self.CurrentTab)
 	local to = table.find(self.Tabs, tab)
 	for _, t in ipairs(self.Tabs) do
@@ -4433,6 +4448,407 @@ function Window:Filter(text)
 	end
 end
 
+---------------------------------------------------------------------------
+-- SEARCH: one result list for every tab; picking one jumps to the control
+---------------------------------------------------------------------------
+-- matches by control name first, then by section or tab name
+function Window:FindFeatures(text)
+	text = string.lower(text or "")
+	local hits = {}
+	if text == "" then
+		return hits
+	end
+	for t, tab in ipairs(self.Tabs) do
+		for i, item in ipairs(tab._items) do
+			local at = string.find(item.Name, text, 1, true)
+			local rank = at and (at == 1 and 1 or 2)
+			if not rank and item.Group and string.find(item.Group.Name, text, 1, true) then
+				rank = 3
+			end
+			if not rank and string.find(string.lower(tab.Name), text, 1, true) then
+				rank = 4
+			end
+			if rank and item.Label ~= "" then
+				table.insert(hits, { Tab = tab, Item = item, Rank = rank, Order = t * 10000 + i })
+			end
+		end
+	end
+	table.sort(hits, function(a, b)
+		if a.Rank ~= b.Rank then
+			return a.Rank < b.Rank
+		end
+		return a.Order < b.Order
+	end)
+	return hits
+end
+
+function Window:JumpTo(hit)
+	self.Search.Text = ""
+	self:_closeResults()
+	self:SelectTab(hit.Tab)
+	local frame, page = hit.Item.Frame, hit.Tab.Frame
+	-- a moment for the page to be laid out before measuring
+	task.delay(0.08, function()
+		if not frame.Parent then
+			return
+		end
+		local y = frame.AbsolutePosition.Y - page.AbsolutePosition.Y + page.CanvasPosition.Y
+		tween(page, 0.3, { CanvasPosition = Vector2.new(0, math.max(y - 24, 0)) })
+		if frame:FindFirstChildOfClass("UIListLayout") then
+			return
+		end
+		local glow = new("Frame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = TH().Accent,
+			BackgroundTransparency = 0.5,
+			BorderSizePixel = 0,
+			ZIndex = 8,
+			Parent = frame,
+		})
+		corner(glow)
+		tween(glow, 1.2, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine)
+		task.delay(1.2, function()
+			glow:Destroy()
+		end)
+	end)
+end
+
+function Window:_closeResults()
+	self._hits = nil
+	if self._results then
+		self._results.Visible = false
+	end
+end
+
+function Window:ShowResults(text)
+	local hits = self:FindFeatures(text)
+	if (text or "") == "" then
+		self:_closeResults()
+		return
+	end
+	X.hideTip()
+	local panel = self._results
+	if not panel then
+		panel = new("ScrollingFrame", {
+			Size = UDim2.fromScale(1, 1),
+			BorderSizePixel = 0,
+			ScrollBarThickness = 3,
+			CanvasSize = UDim2.new(),
+			ZIndex = 20,
+			Active = true,
+			Parent = self.Content,
+		}, { BackgroundColor3 = "Background", ScrollBarImageColor3 = "Accent" })
+		self._results, self._resultRows = panel, {}
+	end
+	for _, row in ipairs(self._resultRows) do
+		row:Destroy()
+	end
+	self._resultRows = {}
+	local appearing = not panel.Visible or self._hits == nil
+	self._hits = hits
+	panel.Visible = true
+	panel.CanvasPosition = Vector2.new(0, 0)
+
+	local head = label(panel, #hits == 0 and "Nothing found" or (#hits .. (#hits == 1 and " result" or " results") .. " in all tabs"), {
+		Position = UDim2.fromOffset(14, 6),
+		Size = UDim2.new(1, -28, 0, 20),
+		TextSize = 13,
+	}, "SubText")
+	table.insert(self._resultRows, head)
+
+	local ROW = TOUCH and 48 or 44
+	for i = 1, math.min(#hits, 60) do
+		local hit = hits[i]
+		local at = UDim2.fromOffset(10, 30 + (i - 1) * (ROW + 6))
+		local row = new("TextButton", {
+			Position = at,
+			Size = UDim2.new(1, -20, 0, ROW),
+			Text = "",
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			Parent = panel,
+		}, { BackgroundColor3 = "Surface" })
+		corner(row, 7)
+		local edge = stroke(row)
+		hoverRow(row)
+		X.fx(row, edge)
+		local icon = iconImage(row, hit.Tab.Icon, {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 12, 0.5, 0),
+			Size = UDim2.fromOffset(18, 18),
+		})
+		bind(icon, "ImageColor3", "Accent")
+		label(row, hit.Item.Label, {
+			Position = UDim2.fromOffset(40, 5),
+			Size = UDim2.new(1, -52, 0, 18),
+			TextSize = 14,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		local path = hit.Tab.Name
+		if hit.Item.Group and hit.Item.Group.Title then
+			path = path .. "  >  " .. hit.Item.Group.Title
+		end
+		label(row, path, {
+			Position = UDim2.fromOffset(40, ROW - 20),
+			Size = UDim2.new(1, -52, 0, 15),
+			TextSize = 12,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		}, "SubText")
+		row.Activated:Connect(function()
+			self:JumpTo(hit)
+		end)
+		-- rows slide in one after the other when the list opens
+		if appearing and i <= 8 then
+			row.Position = UDim2.fromOffset(28, 30 + (i - 1) * (ROW + 6))
+			task.delay((i - 1) * 0.03, function()
+				if row.Parent then
+					tween(row, 0.22, { Position = at })
+				end
+			end)
+		end
+		table.insert(self._resultRows, row)
+	end
+	panel.CanvasSize = UDim2.fromOffset(0, 36 + math.min(#hits, 60) * (ROW + 6))
+end
+
+---------------------------------------------------------------------------
+-- CUSTOM CURSOR (mouse only): a dot with a ring that trails it
+-- Shown only over the menu; the game's cursor comes back everywhere else.
+---------------------------------------------------------------------------
+-- gives the system cursor back exactly as it was
+function Window:_releaseCursor()
+	if self._iconBefore ~= nil then
+		UserInputService.MouseIconEnabled = self._iconBefore
+		self._iconBefore = nil
+	end
+	if self._cursor then
+		self._cursor.Gui.Enabled = false
+		self._cursor.At = nil
+	end
+end
+
+local function buildCursor()
+	local gui = makeGui("Cursor", 4000)
+	local ring = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(22, 22),
+		BackgroundTransparency = 1,
+		Parent = gui,
+	})
+	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = ring })
+	local edge = new("UIStroke", { Thickness = 1.5, Transparency = 0.15, Parent = ring })
+	tinted(edge, "Color", "Accent")
+	local dot = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(5, 5),
+		BorderSizePixel = 0,
+		ZIndex = 2,
+		Parent = gui,
+	})
+	tinted(dot, "BackgroundColor3", "Accent")
+	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = dot })
+	new("UIStroke", { Thickness = 1, Color = Color3.new(0, 0, 0), Transparency = 0.4, Parent = dot })
+	return { Gui = gui, Ring = ring, Dot = dot, Mode = "idle" }
+end
+
+local function overMenu(win, point)
+	if win._dialog then
+		return true
+	end
+	if not (win.Open and win.Main.Visible) then
+		return false
+	end
+	local at, size = win.Main.AbsolutePosition, win.Main.AbsoluteSize
+	return point.X >= at.X and point.X <= at.X + size.X and point.Y >= at.Y and point.Y <= at.Y + size.Y
+end
+
+-- what is under the mouse decides the shape
+local function cursorMode(point)
+	if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+		return "press"
+	end
+	local ok, list = pcall(function()
+		return LocalPlayer:WaitForChild("PlayerGui"):GetGuiObjectsAtPosition(point.X, point.Y)
+	end)
+	for _, obj in ipairs(ok and list or {}) do
+		if obj.ClassName == "TextBox" then
+			return "text"
+		elseif obj.ClassName == "TextButton" or obj.ClassName == "ImageButton" then
+			return "hover"
+		end
+	end
+	return "idle"
+end
+
+local SHAPES = {
+	idle = { ring = 22, dot = Vector2.new(5, 5) },
+	hover = { ring = 32, dot = Vector2.new(4, 4) },
+	press = { ring = 15, dot = Vector2.new(8, 8) },
+	text = { ring = 0, dot = Vector2.new(2, 18) },
+}
+
+function Window:_stepCursor(dt)
+	local point = UserInputService:GetMouseLocation() - GuiService:GetGuiInset()
+	if not overMenu(self, point) then
+		self:_releaseCursor()
+		return
+	end
+	local c = self._cursor
+	if not (c and c.Gui.Parent) then
+		c = buildCursor()
+		self._cursor = c
+	end
+	if self._iconBefore == nil then
+		self._iconBefore = UserInputService.MouseIconEnabled
+	end
+	UserInputService.MouseIconEnabled = false
+	c.Gui.Enabled = true
+	-- the dot is exact, the ring catches up
+	local from = c.At or point
+	c.At = from:Lerp(point, math.min(1, dt * 22))
+	c.Dot.Position = UDim2.fromOffset(point.X, point.Y)
+	c.Ring.Position = UDim2.fromOffset(c.At.X, c.At.Y)
+	local mode = cursorMode(point)
+	if mode ~= c.Mode then
+		c.Mode = mode
+		local shape = SHAPES[mode]
+		tween(c.Ring, 0.16, { Size = UDim2.fromOffset(shape.ring, shape.ring) })
+		tween(c.Dot, 0.16, { Size = UDim2.fromOffset(shape.dot.X, shape.dot.Y) })
+		c.Ring.Visible = shape.ring > 0
+	end
+end
+
+-- no effect on touch devices or without a mouse
+function Window:SetCursor(v)
+	self.CursorEnabled = v == true
+	if self._cursorLoop then
+		self._cursorLoop:Disconnect()
+		self._cursorLoop = nil
+	end
+	if not self.CursorEnabled or TOUCH or not UserInputService.MouseEnabled then
+		self:_releaseCursor()
+		return
+	end
+	self._cursorLoop = RunService.RenderStepped:Connect(function(dt)
+		self:_stepCursor(dt)
+	end)
+end
+
+---------------------------------------------------------------------------
+-- CONFIRM DIALOG
+--   Window:Confirm({ Title, Text, ConfirmText, CancelText, Danger,
+--                    Callback, OnCancel })
+---------------------------------------------------------------------------
+function Window:CloseDialog()
+	if self._dialog then
+		self._dialog:Destroy()
+		self._dialog = nil
+	end
+end
+
+function Window:Confirm(o)
+	o = o or {}
+	self:CloseDialog()
+	X.hideTip()
+	local gui = makeGui("Dialog", 1500, true)
+	self._dialog = gui
+
+	-- the dimmer swallows clicks, so nothing behind it can be pressed
+	local dim = new("TextButton", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Text = "",
+		AutoButtonColor = false,
+		Parent = gui,
+	})
+	tween(dim, 0.2, { BackgroundTransparency = 0.45 })
+
+	local text = tostring(o.Text or "")
+	local width = math.min(330, math.max(gui.AbsoluteSize.X - 24, 240))
+	if gui.AbsoluteSize.X <= 0 then
+		width = 330
+	end
+	local bounds = TextService:GetTextSize(text, 15, FONT, Vector2.new(width - 36, 1000))
+	local textH = math.max(bounds.Y, 16)
+	local height = 108 + textH
+
+	local holder_ = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(width, height),
+		BackgroundTransparency = 1,
+		Parent = gui,
+	})
+	local pop = new("UIScale", { Scale = 0.86, Parent = holder_ })
+	tween(pop, 0.28, { Scale = 1 }, Enum.EasingStyle.Back)
+	X.shadow(holder_, 10)
+	local card = new("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BorderSizePixel = 0,
+		Active = true,
+		Parent = holder_,
+	}, { BackgroundColor3 = "Surface" })
+	new("UICorner", { CornerRadius = UDim.new(0, 10), Parent = card })
+	stroke(card)
+	makeBar(card, UDim2.new(1, -28, 0, 2), false, o.Danger and "Error" or "Accent").Position = UDim2.fromOffset(14, 0)
+
+	label(card, o.Title or "Are you sure?", {
+		Position = UDim2.fromOffset(18, 14),
+		Size = UDim2.new(1, -36, 0, 20),
+		Font = FONT_BOLD,
+		TextSize = 17,
+	})
+	label(card, text, {
+		Position = UDim2.fromOffset(18, 40),
+		Size = UDim2.new(1, -36, 0, textH),
+		TextSize = 14,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+	}, "SubText")
+
+	local done = false
+	local function finish(callback)
+		if done then
+			return
+		end
+		done = true
+		if self._dialog == gui then
+			self._dialog = nil
+		end
+		gui:Destroy()
+		safe(callback)
+	end
+	local function choice(caption_, x, filled, callback)
+		local b = new("TextButton", {
+			Position = UDim2.new(x, x == 0 and 18 or 4, 1, -48),
+			Size = UDim2.new(0.5, -22, 0, 34),
+			Text = caption_,
+			Font = FONT_BOLD,
+			TextSize = 15,
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			Parent = card,
+		}, filled and { BackgroundColor3 = o.Danger and "Error" or "Accent", TextColor3 = "OnAccent" }
+			or { BackgroundColor3 = "SurfaceAlt", TextColor3 = "Text" })
+		corner(b, 7)
+		local edge = stroke(b)
+		X.fx(b, edge)
+		b.Activated:Connect(function()
+			finish(callback)
+		end)
+		return b
+	end
+	choice(o.CancelText or "Cancel", 0, false, o.OnCancel)
+	choice(o.ConfirmText or "Confirm", 0.5, true, o.Callback)
+	-- tapping outside is the same as cancel
+	dim.Activated:Connect(function()
+		finish(o.OnCancel)
+	end)
+	return gui
+end
+
 function Window:Toggle(state)
 	if state == nil then
 		state = not self.Open
@@ -4442,6 +4858,7 @@ function Window:Toggle(state)
 	end
 	self.Open = state
 	X.hideTip()
+	self:CloseDialog()
 	if self._onToggle then
 		self._onToggle(state)
 	end
@@ -4507,6 +4924,8 @@ end
 
 function Window:Destroy()
 	X.hideTip()
+	self:SetCursor(false)
+	self:CloseDialog()
 	-- held and toggled binds are released so no feature stays stuck on
 	for i = #X.binds, 1, -1 do
 		if X.binds[i].Window == self then
@@ -4653,6 +5072,7 @@ function Window:SaveConfig(name)
 		hudFolded = X.hudCollapsed == true,
 		pins = X.pins,
 		look = self.Look,
+		cursor = self.CursorEnabled,
 	} }
 	for _, opt in ipairs(self._options) do
 		data.options[opt.Key] = X.encode(opt.Kind, opt.Obj)
@@ -4721,6 +5141,9 @@ function Window:LoadConfig(name)
 		end
 	end
 	X.placeDeck()
+	if type(ui.cursor) == "boolean" then
+		self:SetCursor(ui.cursor)
+	end
 	local look = ui.look
 	if type(look) == "table" then
 		safe(function()
@@ -4816,11 +5239,23 @@ function Window:AddConfigTab()
 			if name == "" then
 				name = list:Get()
 			end
-			local ok, msg = self:SaveConfig(name)
-			report(ok, msg, "Saved")
-			if ok then
-				nameBox:Set("")
-				refreshList(msg)
+			local function save()
+				local ok, msg = self:SaveConfig(name)
+				report(ok, msg, "Saved")
+				if ok then
+					nameBox:Set("")
+					refreshList(msg)
+				end
+			end
+			if table.find(self:ListConfigs(), X.clean(name)) then
+				self:Confirm({
+					Title = "Overwrite config?",
+					Text = "\"" .. X.clean(name) .. "\" already exists.",
+					ConfirmText = "Overwrite",
+					Callback = save,
+				})
+			else
+				save()
 			end
 		end,
 	})
@@ -4832,23 +5267,27 @@ function Window:AddConfigTab()
 			report(ok, msg, "Loaded")
 		end,
 	})
-	local armed, armedName = 0, nil
 	files:AddButton({
 		Name = "Delete",
-		Tooltip = "Press twice to delete the selected config.",
 		Callback = function()
 			local name = list:Get()
-			if name and (armedName ~= name or os.clock() - armed > 3) then
-				armed, armedName = os.clock(), name
-				Lib:Notify({ Title = "Config", Content = "Press Delete again to remove " .. name .. ".", Type = "Warning", Duration = 3 })
+			if not name then
+				report(false, "Select a config first.")
 				return
 			end
-			armedName = nil
-			local ok, msg = self:DeleteConfig(name)
-			report(ok, msg, "Deleted")
-			if ok then
-				refreshList(nil)
-			end
+			self:Confirm({
+				Title = "Delete config?",
+				Text = "\"" .. name .. "\" will be removed for good.",
+				ConfirmText = "Delete",
+				Danger = true,
+				Callback = function()
+					local ok, msg = self:DeleteConfig(name)
+					report(ok, msg, "Deleted")
+					if ok then
+						refreshList(nil)
+					end
+				end,
+			})
 		end,
 	})
 
@@ -4997,7 +5436,14 @@ function Window:AddSettingsTab()
 	ui:AddButton({
 		Name = "Remove floating buttons",
 		Callback = function()
-			Lib:ClearPins()
+			self:Confirm({
+				Title = "Remove floating buttons?",
+				Text = "You can pin them again from the HUD.",
+				ConfirmText = "Remove",
+				Callback = function()
+					Lib:ClearPins()
+				end,
+			})
 		end,
 	})
 	local custom = tab:AddSection("Customize", "Left")
@@ -5069,6 +5515,19 @@ function Window:AddSettingsTab()
 		end,
 	})
 
+	local cursorToggle
+	if not TOUCH and UserInputService.MouseEnabled then
+		cursorToggle = ui:AddToggle({
+			NoSave = true,
+			HUD = false,
+			Name = "Custom cursor",
+			Tooltip = "Replaces the mouse pointer while it is over the menu.",
+			Default = self.CursorEnabled,
+			Callback = function(v)
+				self:SetCursor(v)
+			end,
+		})
+	end
 	-- shows the values a loaded config applied, without firing callbacks again
 	self._syncSettings = function()
 		themeList:Set(Lib.CurrentTheme, true)
@@ -5082,6 +5541,9 @@ function Window:AddSettingsTab()
 		watermark:Set(Lib._wm ~= nil and Lib._wm.Visible, true)
 		bindList:Set(Lib.KeybindListVisible, true)
 		hudToggle:Set(Lib.HUDVisible, true)
+		if cursorToggle then
+			cursorToggle:Set(self.CursorEnabled, true)
+		end
 		-- the image is applied asynchronously: show what was asked for
 		local asked = self.Look.Image
 		lastImage = asked
@@ -5103,7 +5565,15 @@ function Window:AddSettingsTab()
 	sys:AddButton({
 		Name = "Unload UI",
 		Callback = function()
-			Lib:Unload()
+			self:Confirm({
+				Title = "Unload the UI?",
+				Text = "Everything that is on will be switched off and the UI removed.",
+				ConfirmText = "Unload",
+				Danger = true,
+				Callback = function()
+					Lib:Unload()
+				end,
+			})
 		end,
 	})
 	return tab
@@ -5260,7 +5730,13 @@ function Lib:CreateWindow(o)
 	new("UIPadding", { PaddingLeft = UDim.new(0, 40), PaddingRight = UDim.new(0, 10), Parent = search })
 	win.Search = search
 	win:_conn(search:GetPropertyChangedSignal("Text"), function()
-		win:Filter(search.Text)
+		win:ShowResults(search.Text)
+	end)
+	-- Enter opens the best match
+	search.FocusLost:Connect(function(enter)
+		if enter and win._hits and win._hits[1] then
+			win:JumpTo(win._hits[1])
+		end
 	end)
 
 	local function topBtn(txt, x)
@@ -5278,31 +5754,25 @@ function Lib:CreateWindow(o)
 	end
 	local closeBtn = topBtn("×", -3)
 	local minBtn = topBtn("–", -(3 + btnW))
-	-- closing destroys the menu, so it asks for a second tap
-	local armed = 0
+	-- closing destroys the menu, so it asks first
 	closeBtn.Activated:Connect(function()
-		if os.clock() - armed < 2.5 then
-			-- play the closing animation, then remove
-			win:Toggle(false)
-			task.delay(0.5, function()
-				if #Lib.Windows <= 1 then
-					Lib:Unload()
-				else
-					win:Destroy()
-				end
-			end)
-			return
-		end
-		armed = os.clock()
-		local mine = armed
-		closeBtn.Text = "×?"
-		closeBtn.TextColor3 = TH().Error
-		task.delay(2.5, function()
-			if armed == mine and closeBtn.Parent then
-				closeBtn.Text = "×"
-				closeBtn.TextColor3 = TH().SubText
-			end
-		end)
+		win:Confirm({
+			Title = "Close the menu?",
+			Text = "Everything that is on will be switched off and the UI removed.",
+			ConfirmText = "Close",
+			Danger = true,
+			Callback = function()
+				-- play the closing animation, then remove
+				win:Toggle(false)
+				task.delay(0.5, function()
+					if #Lib.Windows <= 1 then
+						Lib:Unload()
+					else
+						win:Destroy()
+					end
+				end)
+			end,
+		})
 	end)
 	draggable(main, top)
 
@@ -5680,6 +6150,7 @@ function Lib:CreateWindow(o)
 	end
 
 	table.insert(Lib.Windows, win)
+	win:SetCursor(o.Cursor ~= false)
 	if o.Background then
 		win:SetBackground(o.Background)
 	end

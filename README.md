@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-2.8.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.1.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -213,3 +213,21 @@ ZenWare:CreateWindow({ Title = "ZenWare V2", Effect = "valentine", EffectTime = 
 ```
 
 The loading screen is now a compact card. `Fullscreen = true` dims the game behind it.
+
+## Search
+
+The search bar looks through **every tab** and lists the matches with their tab and section. Click one (or press Enter for the first) to jump to it; the control flashes. From code: `Window:ShowResults("speed")`, `Window:FindFeatures("speed")`.
+
+## Confirm dialog
+
+Used by close, Unload UI, delete/overwrite config and removing floating buttons. You can use it too:
+
+```lua
+Section:AddButton({ Name = "Reset stats", Confirm = "This cannot be undone.", Danger = true, Callback = reset })
+
+Window:Confirm({ Title = "Continue?", Text = "...", ConfirmText = "Yes", Callback = function() end })
+```
+
+## Custom cursor (PC)
+
+A dot with a trailing ring replaces the pointer while it is over the menu. It grows over buttons, shrinks on click and turns into a bar over text boxes. On by default; turn it off in Settings, with `CreateWindow({ Cursor = false })` or `Window:SetCursor(false)`. Ignored on touch devices.
