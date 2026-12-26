@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-3.2.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.4.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -17,7 +17,7 @@ UI library for Roblox (Luau), for PC and mobile.
 - Loading sound (`Sound = id`) and optional seasonal effects (`Effect = "fireworks" | "winter" | "valentine"`, off by default)
 - Two-column sections, sidebar categories, element search
 - Touch support: bottom tabs on narrow screens, swipes scroll without moving sliders, on-screen keybind buttons, floating open button
-- Themes: `Zen` (default), `Midnight`, `Lime`, `Violet`, `Dark+`, `White`, `Demon`, plus custom themes and accent color
+- Themes: `Zen` (default), `Midnight`, `Lime`, `Violet`, `Dark+`, `White`, `Demon`, `Gatinho`, plus custom themes and accent color
 - Theme-colored notifications that follow rainbow mode, tab icons, animated search, watermark (FPS / ping), live graphs, 3D avatar viewer, ready-made settings tab
 
 ## Install
@@ -235,3 +235,19 @@ A dot with a trailing ring replaces the pointer while it is over the menu. It gr
 ## Loading a config
 
 Only values that differ are applied (their callbacks run once), a few per frame. A step that freezes the game for more than 0.5s is named in the console (F9), and above 1s also in a notification. Callbacks with long loops should use `task.spawn`.
+
+## Colored text
+
+Names, labels, sections, tabs and notifications accept colors:
+
+```lua
+Section:AddLabel("Status: " .. ZenWare:Color("ONLINE", "#5ADC82"))
+Section:AddToggle({ Name = ZenWare:Color("Rage", Color3.fromRGB(255, 80, 80)) .. " mode" })
+ZenWare:Notify({ Title = "Hello", Content = '<b>bold</b> and <font color="#E5C07B">gold</font>' })
+```
+
+Raw Roblox rich text works too (`<b>`, `<i>`, `<u>`, `<s>`, `<font>`). Tags are ignored by search and config keys. To show a literal `<b>`, write `&lt;b&gt;`.
+
+## Kitten theme
+
+`Theme = "Gatinho"`, `ZenWare:SetTheme("Gatinho")` or the Theme dropdown. Adds three whiskers on each side of the window and cats falling behind the content. Both stop when another theme is selected. A custom theme gets them with `Kitten = true`.

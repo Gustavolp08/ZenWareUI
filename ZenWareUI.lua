@@ -34,7 +34,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "3.2.0",
+	Version = "3.4.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -164,8 +164,25 @@ Lib.Themes = {
 		Warning = rgb(241, 196, 15),
 		Error = rgb(255, 70, 70),
 	},
+	-- kitten: plum and pink, with whiskers and falling cats on the window
+	Gatinho = {
+		Kitten = true,
+		Background = rgb(28, 20, 28),
+		Surface = rgb(37, 27, 37),
+		SurfaceAlt = rgb(48, 35, 48),
+		Hover = rgb(62, 45, 62),
+		Stroke = rgb(86, 60, 82),
+		Accent = rgb(255, 150, 190),
+		AccentDark = rgb(150, 70, 105),
+		Text = rgb(255, 240, 246),
+		SubText = rgb(192, 160, 178),
+		OnAccent = rgb(54, 14, 32),
+		Success = rgb(150, 220, 170),
+		Warning = rgb(255, 190, 110),
+		Error = rgb(255, 105, 120),
+	},
 }
-Lib.ThemeOrder = { "Zen", "Midnight", "Lime", "Violet", "Dark+", "White", "Demon" }
+Lib.ThemeOrder = { "Zen", "Midnight", "Lime", "Violet", "Dark+", "White", "Demon", "Gatinho" }
 
 local function TH()
 	return Lib.Active
@@ -304,8 +321,25 @@ local function safe(fn, ...)
 	end
 end
 
+-- rich text: every label and button accepts <font color="#RRGGBB">, <b>, <i>...
+local TAGS = { font = true, b = true, i = true, u = true, s = true, br = true, uc = true, uppercase = true,
+	sc = true, smallcaps = true, stroke = true, mark = true }
+
+-- the visible characters only: used for search, config keys and text measuring
+local function plain(text)
+	return (string.gsub(tostring(text or ""), "</?(%a+)[^<>]*>", function(tag)
+		if TAGS[string.lower(tag)] then
+			return ""
+		end
+		return nil -- not a tag (e.g. "<player>"): keep it
+	end))
+end
+
 local function new(class, props, theme)
 	local o = Instance.new(class)
+	if class == "TextLabel" or class == "TextButton" then
+		o.RichText = true
+	end
 	local parent = nil
 	for k, v in pairs(props or {}) do
 		if k == "Parent" then
@@ -748,7 +782,7 @@ local function logoSlot(parent, id, name, props)
 		props.ScaleType = Enum.ScaleType.Fit
 		return new("ImageLabel", props)
 	end
-	props.Text = string.upper(string.sub(name or "Z", 1, 1))
+	props.Text = string.upper(string.sub(plain(name or "Z"), 1, 1))
 	props.Font = FONT_BOLD
 	props.TextScaled = true
 	return new("TextLabel", props, { TextColor3 = "Accent" })
@@ -1016,7 +1050,7 @@ function Lib:Notify(o)
 	local area = Lib._notifGui.AbsoluteSize.X
 	local width = area > 0 and math.min(286, area - 24) or 286
 	local textW = width - 50 - 14
-	local textH = text ~= "" and TextService:GetTextSize(text, 15, FONT, Vector2.new(textW, 1000)).Y or 0
+	local textH = text ~= "" and TextService:GetTextSize(plain(text), 15, FONT, Vector2.new(textW, 1000)).Y or 0
 	local height = math.max(52, 30 + textH + 14)
 
 	notifOrder = notifOrder + 1
@@ -1790,7 +1824,7 @@ end
 local function register(self, frame, name)
 	local tab = self.Tab
 	if tab and tab._items then
-		table.insert(tab._items, { Frame = frame, Name = string.lower(tostring(name or "")), Label = tostring(name or ""), Group = self.Group })
+		table.insert(tab._items, { Frame = frame, Name = string.lower(plain(name)), Label = tostring(name or ""), Group = self.Group })
 	end
 end
 
@@ -1962,7 +1996,7 @@ function X.showTip(target, text)
 			TextYAlignment = Enum.TextYAlignment.Top,
 		})
 	end
-	local b = TextService:GetTextSize(text, 14, FONT, Vector2.new(220, 1000))
+	local b = TextService:GetTextSize(plain(text), 14, FONT, Vector2.new(220, 1000))
 	local w, h = b.X + 20, b.Y + 12
 	local at, size, area = target.AbsolutePosition, target.AbsoluteSize, X.tipGui.AbsoluteSize
 	local x = math.clamp(at.X, 4, math.max(area.X - w - 4, 4))
@@ -2630,7 +2664,7 @@ function X.option(self, o, kind, obj)
 		return
 	end
 	local base = o.Flag
-		or table.concat({ tostring(self.Tab and self.Tab.Name), tostring(self.Group and self.Group.Name or ""), tostring(o.Name or kind) }, "/")
+		or plain(table.concat({ tostring(self.Tab and self.Tab.Name), tostring(self.Group and self.Group.Name or ""), tostring(o.Name or kind) }, "/"))
 	local key, n = base, 1
 	while win._keys[key] do
 		n = n + 1
@@ -2787,6 +2821,9 @@ end
 
 function X.paintPanels(win)
 	local seeThrough = win.Look.Image ~= "" and (1 - win.Look.Panels) or 0
+	if win._kitten then
+		seeThrough = math.max(seeThrough, 0.4) -- the falling cats show through
+	end
 	for i = #win._panels, 1, -1 do
 		local panel = win._panels[i]
 		panel.BackgroundTransparency = seeThrough
@@ -2798,6 +2835,131 @@ function X.panel(win, inst)
 		table.insert(win._panels, inst)
 		X.paintPanels(win)
 	end
+end
+
+-- cat faces, a cat and paw prints
+X.CATS = { 0x1F431, 0x1F638, 0x1F639, 0x1F63A, 0x1F63B, 0x1F63C, 0x1F63D, 0x1F640, 0x1F408, 0x1F43E }
+
+-- whiskers on both sides and cats falling behind the content; lives only while
+-- a theme with Kitten = true is selected
+function X.kitten(win, main)
+	local layer = new("Frame", {
+		Name = "Kitten",
+		Size = UDim2.new(1, -4, 1, -4),
+		Position = UDim2.fromOffset(2, 2),
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		Visible = false,
+		ZIndex = 1,
+		Parent = main,
+	})
+	local whiskers, cats, conn = {}, {}, nil
+	local random = Random.new()
+	local LENGTH, INSET = 46, 7
+
+	local function buildWhiskers()
+		for _, side in ipairs({ -1, 1 }) do
+			for i = -1, 1 do
+				local angle = i * 13 -- the three hairs fan out
+				local rad = math.rad(angle)
+				-- the root sits just inside the border, the tip points outward
+				local cx = side * (LENGTH / 2 * math.cos(rad) - INSET)
+				local cy = i * 17 + LENGTH / 2 * math.sin(rad)
+				local hair = new("Frame", {
+					Name = "Whisker",
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.new(side < 0 and 0 or 1, cx, 0.5, cy),
+					Size = UDim2.fromOffset(LENGTH, 2),
+					Rotation = side * angle,
+					BorderSizePixel = 0,
+					ZIndex = 30,
+					Parent = main,
+				}, { BackgroundColor3 = "Text" })
+				new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = hair })
+				table.insert(whiskers, { f = hair, base = side * angle, side = side, i = i })
+			end
+		end
+	end
+
+	local function drop(cat, anywhere)
+		cat.x = random:NextNumber(0.04, 0.96)
+		cat.y = anywhere and random:NextNumber(0, 1) or random:NextNumber(-0.35, -0.06)
+		cat.speed = random:NextNumber(24, 52) -- pixels per second
+		cat.sway = random:NextNumber(4, 16)
+		cat.phase = random:NextNumber(0, 6.28)
+	end
+
+	local function buildCats()
+		for i = 1, (TOUCH and 11 or 18) do
+			local size = random:NextInteger(16, 28)
+			local f = new("TextLabel", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Size = UDim2.fromOffset(size + 8, size + 8),
+				BackgroundTransparency = 1,
+				Text = utf8.char(X.CATS[(i - 1) % #X.CATS + 1]),
+				TextSize = size,
+				Font = FONT,
+				TextTransparency = 0.1,
+				Parent = layer,
+			})
+			local cat = { f = f }
+			drop(cat, true)
+			cats[i] = cat
+		end
+	end
+
+	local elapsed = 0
+	local function step(dt)
+		if not main.Visible then
+			return
+		end
+		dt = math.min(dt, 0.05)
+		elapsed = elapsed + dt
+		local height = math.max(layer.AbsoluteSize.Y, 1)
+		for _, cat in ipairs(cats) do
+			cat.y = cat.y + cat.speed * dt / height
+			if cat.y > 1.08 then
+				drop(cat, false)
+			end
+			cat.f.Position = UDim2.new(cat.x, math.sin(elapsed * 1.2 + cat.phase) * cat.sway, cat.y, 0)
+		end
+		-- a short twitch every few seconds
+		local t = elapsed % 3.5
+		local twitch = t < 0.6 and math.sin(t / 0.6 * math.pi * 4) * (1 - t / 0.6) * 5 or 0
+		for _, w in ipairs(whiskers) do
+			w.f.Rotation = w.base + w.side * twitch * (w.i == 0 and 0.6 or 1)
+		end
+	end
+
+	hook(layer, function()
+		local on = Lib.Themes[Lib.CurrentTheme].Kitten == true
+		if on == (win._kitten == true) then
+			return
+		end
+		win._kitten = on
+		if on and #whiskers == 0 then
+			buildWhiskers()
+			buildCats()
+		end
+		layer.Visible = on
+		for _, w in ipairs(whiskers) do
+			w.f.Visible = on
+		end
+		if on then
+			conn = RunService.RenderStepped:Connect(step)
+			table.insert(win._conns, conn)
+			step(0)
+		elseif conn then
+			conn:Disconnect()
+			local at = table.find(win._conns, conn)
+			if at then
+				table.remove(win._conns, at)
+			end
+			conn = nil
+		end
+		X.paintPanels(win)
+		win:_relayout() -- leaves room for the whiskers on narrow screens
+	end)
 end
 
 function Container:AddSection(name, side)
@@ -2844,7 +3006,7 @@ function Container:AddSection(name, side)
 	bind(title, "BackgroundColor3", "Surface")
 	X.panel(self.Window, box)
 	X.panel(self.Window, title)
-	local group = { Frame = wrap, Name = string.lower(tostring(name or "")), Title = tostring(name or "") }
+	local group = { Frame = wrap, Name = string.lower(plain(name)), Title = tostring(name or "") }
 	return setmetatable({ Window = self.Window, Tab = self.Tab, Frame = box, Group = group, _order = 0 }, Container)
 end
 
@@ -4226,7 +4388,7 @@ end
 -- small grey heading between tabs (side rail only)
 function Window:AddCategory(name)
 	self._navOrder = self._navOrder + 1
-	local head = label(self.TabList, "   " .. string.upper(name or ""), {
+	local head = label(self.TabList, "   " .. string.upper(plain(name)), {
 		Size = UDim2.new(1, 0, 0, 22),
 		TextSize = 10,
 		TextYAlignment = Enum.TextYAlignment.Bottom,
@@ -4248,7 +4410,7 @@ function Window:AddTab(name, icon)
 	}, { BackgroundColor3 = "Surface" })
 	corner(btn, 5)
 	local bar = new("Frame", { BorderSizePixel = 0, Parent = btn }, { BackgroundColor3 = "Accent" })
-	icon = icon or TAB_ICONS[string.lower(tostring(name or ""))] or "list"
+	icon = icon or TAB_ICONS[string.lower(plain(name))] or "list"
 	local mark = iconImage(btn, icon, { Size = UDim2.fromOffset(17, 17) })
 	local txt = label(btn, name or "Tab", {
 		TextSize = 14,
@@ -4465,7 +4627,7 @@ function Window:FindFeatures(text)
 			if not rank and item.Group and string.find(item.Group.Name, text, 1, true) then
 				rank = 3
 			end
-			if not rank and string.find(string.lower(tab.Name), text, 1, true) then
+			if not rank and string.find(string.lower(plain(tab.Name)), text, 1, true) then
 				rank = 4
 			end
 			if rank and item.Label ~= "" then
@@ -4770,7 +4932,7 @@ function Window:Confirm(o)
 	if gui.AbsoluteSize.X <= 0 then
 		width = 330
 	end
-	local bounds = TextService:GetTextSize(text, 15, FONT, Vector2.new(width - 36, 1000))
+	local bounds = TextService:GetTextSize(plain(text), 15, FONT, Vector2.new(width - 36, 1000))
 	local textH = math.max(bounds.Y, 16)
 	local height = 108 + textH
 
@@ -5026,7 +5188,10 @@ function Window:SetBackgroundFit(name)
 end
 
 function Window:SetTitle(text)
-	text = string.sub(tostring(text or ""), 1, 24)
+	text = tostring(text or "")
+	if plain(text) == text then
+		text = string.sub(text, 1, 24) -- cutting a tagged title would break its tags
+	end
 	if text == "" then
 		return
 	end
@@ -5739,6 +5904,7 @@ function Lib:CreateWindow(o)
 		BackgroundTransparency = 1,
 		Size = UDim2.fromScale(1, 1),
 		ClipsDescendants = true,
+		ZIndex = 2,
 		Parent = main,
 	})
 
@@ -6029,7 +6195,8 @@ function Lib:CreateWindow(o)
 	function win:_relayout()
 		local area = screenSize()
 		local us = math.max(win.UserScale, 0.1)
-		local availW = math.floor((area.X - 16) / us)
+		local room = win._kitten and 24 or 0 -- whiskers stick out of both sides
+		local availW = math.floor((area.X - 16 - room * 2) / us)
 		local availH = math.floor((area.Y - 16) / us)
 		local w = math.max(math.min(W, availW), 260)
 		local h = math.max(math.min(H, availH), 220)
@@ -6122,6 +6289,7 @@ function Lib:CreateWindow(o)
 	end
 	win:_relayout()
 	win._clip = clip
+	X.kitten(win, main)
 	win:_unfold()
 
 	-- rotation / resize
@@ -6292,6 +6460,14 @@ function Lib:Unload()
 	-- sweep every screen of the library, including ones left by an older run
 	step(X.sweep)
 	Lib._unloading = false
+end
+
+-- colored text for any name, label or notification.
+-- color: Color3 or "#RRGGBB".  Lib:Color("ON", Color3.fromRGB(90, 220, 130))
+function Lib:Color(text, color)
+	local hex = type(color) == "string" and string.gsub(color, "#", "")
+		or string.format("%02X%02X%02X", math.floor(color.R * 255 + 0.5), math.floor(color.G * 255 + 0.5), math.floor(color.B * 255 + 0.5))
+	return string.format('<font color="#%s">%s</font>', hex, tostring(text))
 end
 
 return Lib
