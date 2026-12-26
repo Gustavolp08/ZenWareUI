@@ -34,7 +34,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "3.1.0",
+	Version = "3.2.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -2980,10 +2980,10 @@ function Container:AddToggle(o)
 		if o.Flag then
 			Lib.Flags[o.Flag] = state
 		end
+		X.drawHud()
 		if not silent then
 			safe(o.Callback, state)
 		end
-		X.drawHud()
 	end
 	function obj:Get()
 		return state
@@ -4973,7 +4973,16 @@ function Window:SetBackground(value, done)
 	local previous = self.Look.Image
 	self.Look.Image = text -- recorded now, so a config saved meanwhile has it
 	task.spawn(function()
-		local address, kind = X.resolveImage(text)
+		local cache = self.Look.Resolved
+		local address, kind
+		if type(cache) == "table" and cache.id == text and type(cache.address) == "string" then
+			address, kind = cache.address, cache.kind
+		else
+			address, kind = X.resolveImage(text)
+			if address then
+				self.Look.Resolved = { id = text, address = address, kind = kind }
+			end
+		end
 		-- a newer request (or a closed menu) wins over this one
 		if self._bgRequest ~= mine or not self._background.Parent then
 			return
@@ -4992,7 +5001,7 @@ function Window:SetBackground(value, done)
 		tween(self._background, 0.5, { ImageTransparency = 1 - self.Look.Visibility })
 		X.paintPanels(self)
 		if done then
-			done(true, "Background loaded as " .. kind .. ".")
+			done(true, "Background loaded as " .. tostring(kind) .. ".")
 		end
 	end)
 end
@@ -5088,6 +5097,23 @@ function Window:SaveConfig(name)
 	return true, name
 end
 
+function X.same(a, b)
+	if type(a) ~= "table" or type(b) ~= "table" then
+		return a == b
+	end
+	for k, v in pairs(a) do
+		if not X.same(v, b[k]) then
+			return false
+		end
+	end
+	for k in pairs(b) do
+		if a[k] == nil then
+			return false
+		end
+	end
+	return true
+end
+
 function Window:LoadConfig(name)
 	name = X.clean(name)
 	local raw = name ~= "" and X.read(X.folder(self) .. "/" .. name .. ".json")
@@ -5098,9 +5124,29 @@ function Window:LoadConfig(name)
 	if not ok or type(data) ~= "table" or type(data.options) ~= "table" then
 		return false, "The config file is damaged."
 	end
+	if self._loading then
+		return false, "A config is already loading."
+	end
+	self._loading = true
+
+	-- how long each step held the game, so a freeze can be traced to its cause
+	local slowest, slowTime = nil, 0
+	local function timed(what, fn, ...)
+		local started = os.clock()
+		-- spawned: a callback that waits or loops with task.wait cannot hold the rest
+		task.spawn(safe, fn, ...)
+		local took = os.clock() - started
+		if took > slowTime then
+			slowest, slowTime = what, took
+		end
+		if took > 0.5 then
+			warn(string.format("[ZenWareUI] config load: '%s' froze the game for %.1fs", what, took))
+		end
+	end
+
 	local ui = type(data.ui) == "table" and data.ui or {}
-	if ui.theme then
-		Lib:SetTheme(ui.theme)
+	if ui.theme and ui.theme ~= Lib.CurrentTheme then
+		timed("theme", Lib.SetTheme, Lib, ui.theme, true)
 	end
 	if type(ui.accent) == "string" then
 		safe(function()
@@ -5146,29 +5192,55 @@ function Window:LoadConfig(name)
 	end
 	local look = ui.look
 	if type(look) == "table" then
-		safe(function()
+		timed("appearance", function()
 			self:SetBackgroundVisibility(look.Visibility)
 			self:SetPanelOpacity(look.Panels)
 			self:SetBackgroundFit(look.Fit)
-			Lib:SetFont(look.Font)
+			if look.Font ~= (Lib.FontName or "Builder Sans") then
+				Lib:SetFont(look.Font)
+			end
 			self.Look.Font = Lib.FontName or self.Look.Font
 			self:SetTitle(look.Title)
-			self:SetBackground(look.Image)
+			if type(look.Resolved) == "table" then
+				self.Look.Resolved = look.Resolved
+			end
+			if look.Image ~= self.Look.Image then
+				self:SetBackground(look.Image)
+			end
 		end)
 	end
 	if type(ui.hud) == "boolean" then
-		Lib:SetHUD(ui.hud)
+		timed("HUD", Lib.SetHUD, Lib, ui.hud)
 	end
-	X.drawHud()
 	-- one broken entry must not stop the others
+	local applied = 0
 	for _, opt in ipairs(self._options) do
 		local v = data.options[opt.Key]
-		if v ~= nil then
-			safe(X.decode, opt.Kind, opt.Obj, v)
+		-- unchanged values are skipped, so their callbacks do not run again
+		if v ~= nil and not X.same(X.encode(opt.Kind, opt.Obj), v) then
+			timed(opt.Key, X.decode, opt.Kind, opt.Obj, v)
+			applied = applied + 1
+			-- a few per frame keeps the game responsive
+			if applied % 3 == 0 then
+				task.wait()
+				if not (self.Gui and self.Gui.Parent) then
+					break
+				end
+			end
 		end
 	end
-	if self._syncSettings then
-		self._syncSettings()
+	if self._syncSettings and self.Gui and self.Gui.Parent then
+		timed("settings controls", self._syncSettings)
+	end
+	self._loading = false
+	self.LastLoad = { Applied = applied, Slowest = slowest, Seconds = slowTime }
+	if slowTime > 1 then
+		Lib:Notify({
+			Title = "Slow config step",
+			Content = string.format("%s took %.1fs", tostring(slowest), slowTime),
+			Type = "Warning",
+			Duration = 15,
+		})
 	end
 	return true, name
 end

@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-3.1.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.2.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -231,3 +231,7 @@ Window:Confirm({ Title = "Continue?", Text = "...", ConfirmText = "Yes", Callbac
 ## Custom cursor (PC)
 
 A dot with a trailing ring replaces the pointer while it is over the menu. It grows over buttons, shrinks on click and turns into a bar over text boxes. On by default; turn it off in Settings, with `CreateWindow({ Cursor = false })` or `Window:SetCursor(false)`. Ignored on touch devices.
+
+## Loading a config
+
+Only values that differ are applied (their callbacks run once), a few per frame. A step that freezes the game for more than 0.5s is named in the console (F9), and above 1s also in a notification. Callbacks with long loops should use `task.spawn`.
