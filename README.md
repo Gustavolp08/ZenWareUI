@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-2.3.0-ecc96e)
+![version](https://img.shields.io/badge/version-2.6.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -154,3 +154,32 @@ UI: ZenWare UI by gustaaav0 - github.com/Gustavolp08/ZenWareUI
 ## Автор
 
 Создано **gustaaav0** ([@Gustavolp08](https://github.com/Gustavolp08)).
+
+---
+
+## 2.4
+
+```lua
+local Window = ZenWare:CreateWindow({ Title = "ZenWare V2", ConfigFolder = "ZenWareUI" })
+-- ... your tabs ...
+Window:AddSettingsTab()
+Window:AddConfigTab() -- last
+```
+
+- **Configs:** save, load, delete and auto-load, stored per game. Needs `writefile`, `readfile` and `listfiles`; without them configs last only for the session. Every control is saved; use `NoSave = true` to skip one. Give controls a `Flag` to keep old configs valid after renaming them.
+- **Keybinds:** `Mode = "Press" | "Hold" | "Toggle" | "Always"`. Right click the key to switch between Toggle, Hold and Always (keyboard only).
+- **Keybind list:** off by default. Enable it in Settings or with `ZenWare:SetKeybindList(true)`.
+- **Tooltips:** add `Tooltip = "text"` to a control. Hover with the mouse, or press and hold on touch.
+
+## Active Deck (HUD)
+
+Lists every toggle that is on and every active Toggle/Hold/Always keybind, with the time it has been running.
+
+- Drag the header to move it. It sticks to the screen edges.
+- Tap the ring to fold it into an orb.
+- Tap a row to turn the feature off.
+- Drag a row out of the deck to create a floating on/off button. Drag that button to "drop to remove" to delete it.
+- Position and floating buttons are saved in configs.
+
+Per control: `HUD = false`, `HudName = "Short"`, `Icon = "crosshair"`, `HudValue = function() return "120" end`.
+`ZenWare:SetHUD(false)`, `ZenWare:ClearPins()`, `ZenWare:RefreshHUD()`.

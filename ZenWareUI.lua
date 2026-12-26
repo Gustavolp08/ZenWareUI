@@ -18,6 +18,7 @@
 ]]
 
 local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
@@ -29,8 +30,10 @@ local LocalPlayer = Players.LocalPlayer
 local FONT = Enum.Font.BuilderSansMedium
 local FONT_BOLD = Enum.Font.BuilderSansBold
 
+-- extras: effects, tooltips, keybind list, configs
+local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "2.3.0",
+	Version = "2.6.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -672,6 +675,9 @@ do
 			frames, acc = 0, 0
 			if Lib._wm then
 				Lib._wm:_update()
+			end
+			if X.tickHud then
+				X.tickHud()
 			end
 			if purgeT >= 5 then
 				purgeT = 0
@@ -1658,8 +1664,9 @@ local function flatButton(parent, props)
 	props.Parent = parent
 	local b = new("TextButton", props, { BackgroundColor3 = "SurfaceAlt" })
 	corner(b)
-	stroke(b)
+	local edge = stroke(b)
 	hoverRow(b)
+	X.fx(b, edge)
 	return b
 end
 
@@ -1695,6 +1702,845 @@ end
 
 -- groupbox with its title sitting on the top border.
 -- side: "Left" | "Right" (default: the column with fewer groups)
+---------------------------------------------------------------------------
+-- EFFECTS (event driven: nothing here runs every frame)
+---------------------------------------------------------------------------
+-- hover glow on the border and a ripple where the button was pressed
+function X.fx(button, edge)
+	button.ClipsDescendants = true
+	if not TOUCH then
+		button.MouseEnter:Connect(function()
+			tween(edge, 0.18, { Color = TH().AccentDark })
+		end)
+		button.MouseLeave:Connect(function()
+			tween(edge, 0.18, { Color = TH().Stroke })
+		end)
+	end
+	button.InputBegan:Connect(function(input)
+		if not isDown(input) then
+			return
+		end
+		local at, size = button.AbsolutePosition, button.AbsoluteSize
+		local dot = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(input.Position.X - at.X, input.Position.Y - at.Y),
+			Size = UDim2.fromOffset(0, 0),
+			BackgroundColor3 = TH().Accent,
+			BackgroundTransparency = 0.7,
+			BorderSizePixel = 0,
+			Parent = button,
+		})
+		new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = dot })
+		local d = math.max(size.X, 24) * 1.4
+		tween(dot, 0.45, { Size = UDim2.fromOffset(d, d), BackgroundTransparency = 1 })
+		task.delay(0.45, function()
+			dot:Destroy()
+		end)
+	end)
+end
+
+-- soft shadow made of static rings outside the window (no image asset needed)
+function X.shadow(frame, radius)
+	for i = 1, 7 do
+		local ring = new("Frame", {
+			Name = "Shadow",
+			Position = UDim2.fromOffset(-2 * (i - 1), -2 * (i - 1)),
+			Size = UDim2.new(1, 4 * (i - 1), 1, 4 * (i - 1)),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Parent = frame,
+		})
+		new("UICorner", { CornerRadius = UDim.new(0, (radius or 2) + 2 * (i - 1)), Parent = ring })
+		new("UIStroke", {
+			Color = Color3.new(0, 0, 0),
+			Thickness = 2,
+			Transparency = 0.6 + (i - 1) * 0.06,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+			Parent = ring,
+		})
+	end
+end
+
+---------------------------------------------------------------------------
+-- TOOLTIPS (hover with the mouse, press and hold with a finger)
+---------------------------------------------------------------------------
+function X.hideTip()
+	X.tipToken = X.tipToken + 1
+	if X.tipGui then
+		X.tipGui.Enabled = false
+	end
+end
+
+function X.showTip(target, text)
+	if not target.Parent then
+		return
+	end
+	if not (X.tipGui and X.tipGui.Parent) then
+		X.tipGui = makeGui("Tooltip", 3000)
+		X.tipBox = new("Frame", { BorderSizePixel = 0, Parent = X.tipGui }, { BackgroundColor3 = "SurfaceAlt" })
+		corner(X.tipBox, 6)
+		stroke(X.tipBox)
+		X.tipText = label(X.tipBox, "", {
+			Position = UDim2.fromOffset(9, 6),
+			TextSize = 13,
+			TextWrapped = true,
+			TextYAlignment = Enum.TextYAlignment.Top,
+		})
+	end
+	local b = TextService:GetTextSize(text, 14, FONT, Vector2.new(220, 1000))
+	local w, h = b.X + 20, b.Y + 12
+	local at, size, area = target.AbsolutePosition, target.AbsoluteSize, X.tipGui.AbsoluteSize
+	local x = math.clamp(at.X, 4, math.max(area.X - w - 4, 4))
+	local y = at.Y - h - 6
+	if y < 4 then
+		y = at.Y + size.Y + 6
+	end
+	X.tipText.Text = text
+	X.tipText.Size = UDim2.fromOffset(w - 18, h - 12)
+	X.tipBox.Size = UDim2.fromOffset(w, h)
+	X.tipBox.Position = UDim2.fromOffset(x, y + 4)
+	tween(X.tipBox, 0.16, { Position = UDim2.fromOffset(x, y) })
+	X.tipGui.Enabled = true
+end
+
+-- returns a function telling whether the last touch was a long press
+-- (so that releasing it does not also click the control)
+function X.tip(target, text, touchTarget)
+	local held = false
+	if type(text) ~= "string" or text == "" then
+		return function()
+			return false
+		end
+	end
+	local function later(delayTime, obj, onShow)
+		X.tipToken = X.tipToken + 1
+		local mine = X.tipToken
+		task.delay(delayTime, function()
+			if X.tipToken == mine then
+				if onShow then
+					onShow()
+				end
+				X.showTip(obj, text)
+			end
+		end)
+	end
+	if TOUCH then
+		local obj = touchTarget or target
+		obj.InputBegan:Connect(function(input)
+			if input.UserInputType ~= Enum.UserInputType.Touch then
+				return
+			end
+			held = false
+			local start = input.Position
+			later(0.45, obj, function()
+				held = true
+			end)
+			watchPointer(input, function(i)
+				local d = i.Position - start
+				if math.abs(d.X) + math.abs(d.Y) > DRAG_SLOP then
+					X.hideTip()
+				end
+			end, X.hideTip)
+		end)
+	else
+		target.MouseEnter:Connect(function()
+			later(0.4, target)
+		end)
+		target.MouseLeave:Connect(X.hideTip)
+	end
+	return function()
+		return held
+	end
+end
+
+---------------------------------------------------------------------------
+-- KEYBIND LIST (off by default; redrawn only when a bind changes)
+---------------------------------------------------------------------------
+Lib.KeybindListVisible = false
+
+function X.drawBinds()
+	if not (Lib.KeybindListVisible and X.listGui and X.listGui.Parent) then
+		return
+	end
+	for _, row in ipairs(X.listRows) do
+		row:Destroy()
+	end
+	X.listRows = {}
+	for _, bind_ in ipairs(X.binds) do
+		if bind_.Active() then
+			local row = new("Frame", {
+				Size = UDim2.new(1, 0, 0, 18),
+				BackgroundTransparency = 1,
+				LayoutOrder = #X.listRows + 1,
+				Parent = X.listBody,
+			})
+			label(row, bind_.Name, {
+				Size = UDim2.new(1, -76, 1, 0),
+				TextSize = 13,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			})
+			label(row, "[" .. bind_.KeyName() .. "]", {
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.fromScale(1, 0),
+				Size = UDim2.new(0, 72, 1, 0),
+				TextSize = 12,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			}, "Accent")
+			table.insert(X.listRows, row)
+		end
+	end
+	local n = #X.listRows
+	tween(X.listFrame, 0.2, { Size = UDim2.fromOffset(190, 28 + (n > 0 and n * 18 + 8 or 0)) })
+end
+
+function Lib:SetKeybindList(v)
+	Lib.KeybindListVisible = v == true
+	if not v then
+		if X.listGui then
+			X.listGui.Enabled = false
+		end
+		return
+	end
+	if not (X.listGui and X.listGui.Parent) then
+		X.listGui = makeGui("Keybinds", 490, true)
+		local f = new("Frame", {
+			Position = UDim2.new(0, 12, 0.45, 0),
+			Size = UDim2.fromOffset(190, 28),
+			BorderSizePixel = 0,
+			Active = true,
+			ClipsDescendants = true,
+			Parent = X.listGui,
+		}, { BackgroundColor3 = "Surface" })
+		corner(f, 6)
+		stroke(f)
+		makeBar(f, UDim2.new(1, -8, 0, 2), true).Position = UDim2.fromOffset(4, 1)
+		label(f, "Keybinds", {
+			Size = UDim2.new(1, -16, 0, 26),
+			Position = UDim2.fromOffset(8, 2),
+			Font = FONT_BOLD,
+			TextSize = 14,
+		})
+		X.listBody = new("Frame", {
+			Position = UDim2.fromOffset(8, 30),
+			Size = UDim2.new(1, -16, 1, -30),
+			BackgroundTransparency = 1,
+			Parent = f,
+		})
+		new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = X.listBody })
+		X.listFrame, X.listRows = f, {}
+		draggable(f, f)
+	end
+	X.listGui.Enabled = true
+	X.drawBinds()
+end
+
+---------------------------------------------------------------------------
+-- ACTIVE DECK (HUD)
+--  * drag the header to move it; it sticks to screen edges
+--  * tap the ring to fold it into an orb
+--  * tap a row to turn that feature off
+--  * drag a row out of the deck: it becomes a floating on/off button
+-- Redrawn when something changes; timers tick twice a second.
+---------------------------------------------------------------------------
+Lib.HUDVisible = true
+
+local HUD_W = TOUCH and 208 or 232
+local HUD_HEAD, HUD_FOOT = 46, 22
+local HUD_ROW = TOUCH and 34 or 32
+local BUBBLE = TOUCH and 52 or 46
+
+local function clock(seconds)
+	seconds = math.max(0, math.floor(seconds))
+	return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+
+-- a ring that grows and fades once
+function X.ping(parent, center, size)
+	local ring = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = center,
+		Size = UDim2.fromOffset(size, size),
+		BackgroundTransparency = 1,
+		Parent = parent,
+	})
+	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = ring })
+	local line = new("UIStroke", { Thickness = 1.5, Color = TH().Accent, Parent = ring })
+	tween(ring, 0.5, { Size = UDim2.fromOffset(size * 2.4, size * 2.4) })
+	tween(line, 0.5, { Transparency = 1 })
+	task.delay(0.5, function()
+		ring:Destroy()
+	end)
+end
+
+function X.hudArea()
+	local a = X.hudGui and X.hudGui.AbsoluteSize
+	if a and a.X > 0 and a.Y > 0 then
+		return a
+	end
+	local cam = workspace.CurrentCamera
+	return cam and cam.ViewportSize or Vector2.new(1280, 720)
+end
+
+-- keeps a w x h box on screen and pulls it to an edge it was left near
+function X.snap(x, y, w, h)
+	local area = X.hudArea()
+	local maxX, maxY = math.max(area.X - w - 8, 8), math.max(area.Y - h - 8, 8)
+	x, y = math.clamp(x, 8, maxX), math.clamp(y, 8, maxY)
+	if x < 34 then
+		x = 8
+	elseif x > maxX - 26 then
+		x = maxX
+	end
+	if y < 34 then
+		y = 8
+	elseif y > maxY - 26 then
+		y = maxY
+	end
+	return x, y, area
+end
+
+-- one press: tap, or drag with the distance from where it started
+function X.press(target, onTap, onStart, onMove, onDrop)
+	target.InputBegan:Connect(function(input)
+		if not isDown(input) then
+			return
+		end
+		local start = input.Position
+		local last, moved = start, false
+		watchPointer(input, function(i)
+			local d = i.Position - start
+			if not moved and math.abs(d.X) + math.abs(d.Y) < DRAG_SLOP then
+				return
+			end
+			if not moved then
+				moved = true
+				if onStart then
+					onStart(start)
+				end
+			end
+			last = i.Position
+			onMove(d, last)
+		end, function()
+			if moved then
+				onDrop(last - start, last)
+			elseif onTap then
+				onTap()
+			end
+		end)
+	end)
+end
+
+function X.placeDeck()
+	if not (X.hudRoot and X.hudRoot.Parent) then
+		return
+	end
+	local area = X.hudArea()
+	if not X.hudPos then
+		X.hudPos = { x = (area.X - HUD_W - 12) / area.X, y = TOUCH and 0.18 or 0.12 }
+	end
+	local w = X.hudCollapsed and HUD_HEAD or HUD_W
+	local x = math.clamp(X.hudPos.x * area.X, 8, math.max(area.X - w - 8, 8))
+	local y = math.clamp(X.hudPos.y * area.Y, 8, math.max(area.Y - HUD_HEAD - 8, 8))
+	X.hudRoot.Position = UDim2.fromOffset(x, y)
+end
+
+function X.buildHud()
+	X.hudGui = makeGui("HUD", 90)
+	X.hudRows, X.bubbles = {}, {}
+
+	local root = new("Frame", {
+		Size = UDim2.fromOffset(HUD_W, HUD_HEAD),
+		BackgroundTransparency = 1,
+		Visible = false,
+		Parent = X.hudGui,
+	})
+	X.hudRoot = root
+	local lift = new("UIScale", { Parent = root })
+	X.shadow(root, 10)
+	local body = new("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Active = true,
+		Parent = root,
+	}, { BackgroundColor3 = "Background" })
+	new("UICorner", { CornerRadius = UDim.new(0, 10), Parent = body })
+	stroke(body)
+	X.hudBody = body
+
+	local head = new("TextButton", {
+		Size = UDim2.new(1, 0, 0, HUD_HEAD),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		Parent = body,
+	})
+	local ring = new("TextButton", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(HUD_HEAD / 2, HUD_HEAD / 2),
+		Size = UDim2.fromOffset(30, 30),
+		Text = "0",
+		Font = FONT_BOLD,
+		TextSize = 15,
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		ZIndex = 3,
+		Parent = body,
+	}, { BackgroundColor3 = "Surface", TextColor3 = "Text" })
+	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = ring })
+	local edge = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = ring })
+	tinted(edge, "Color", "Accent")
+	X.hudRing = ring
+
+	label(head, "Active", {
+		Position = UDim2.fromOffset(HUD_HEAD, 7),
+		Size = UDim2.new(1, -HUD_HEAD - 10, 0, 17),
+		Font = FONT_BOLD,
+		TextSize = 16,
+	})
+	X.hudTime = label(head, "", {
+		Position = UDim2.fromOffset(HUD_HEAD, 24),
+		Size = UDim2.new(1, -HUD_HEAD - 10, 0, 13),
+		TextSize = 11,
+	}, "SubText")
+	local grip = label(head, ":::", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -12, 0.5, 0),
+		Size = UDim2.fromOffset(20, 18),
+		TextSize = 16,
+		TextXAlignment = Enum.TextXAlignment.Right,
+	}, "SubText")
+	grip.ZIndex = 2
+	makeBar(body, UDim2.new(1, -20, 0, 2), false, "Accent").Position = UDim2.fromOffset(10, HUD_HEAD - 2)
+	X.hudHint = label(body, "", {
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 0, 1, -4),
+		Size = UDim2.new(1, 0, 0, 14),
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Center,
+	}, "SubText")
+
+	-- the header and the ring both move the deck; a tap on the ring folds it
+	local from
+	local function start()
+		from = root.Position
+		tween(lift, 0.15, { Scale = 1.05 })
+	end
+	local function move(d)
+		root.Position = UDim2.fromOffset(from.X.Offset + d.X, from.Y.Offset + d.Y)
+	end
+	local function drop(d)
+		tween(lift, 0.2, { Scale = 1 }, Enum.EasingStyle.Back)
+		local x, y, area = X.snap(from.X.Offset + d.X, from.Y.Offset + d.Y, root.Size.X.Offset, root.Size.Y.Offset)
+		X.hudPos = { x = x / area.X, y = y / area.Y }
+		tween(root, 0.28, { Position = UDim2.fromOffset(x, y) }, Enum.EasingStyle.Back)
+	end
+	X.press(head, nil, start, move, drop)
+	X.press(ring, function()
+		X.hudCollapsed = not X.hudCollapsed
+		X.drawHud()
+		X.placeDeck()
+	end, start, move, drop)
+
+	-- drop zone shown while a floating button is being dragged
+	X.zone = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -18),
+		Size = UDim2.fromOffset(180, 42),
+		BorderSizePixel = 0,
+		Visible = false,
+		Parent = X.hudGui,
+	}, { BackgroundColor3 = "Surface" })
+	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = X.zone })
+	stroke(X.zone, "Error", 2)
+	label(X.zone, "drop to remove", {
+		Size = UDim2.fromScale(1, 1),
+		TextSize = 13,
+		TextXAlignment = Enum.TextXAlignment.Center,
+	}, "Error")
+	X.placeDeck()
+end
+
+local function inside(gui, point)
+	local at, size = gui.AbsolutePosition, gui.AbsoluteSize
+	return point.X >= at.X and point.X <= at.X + size.X and point.Y >= at.Y and point.Y <= at.Y + size.Y
+end
+
+-- floating on/off button for one pinned feature
+function X.newBubble(f)
+	local pin = X.pins[f.Id]
+	local area = X.hudArea()
+	local b = new("TextButton", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(pin.x * area.X, pin.y * area.Y),
+		Size = UDim2.fromOffset(0, 0),
+		Text = "",
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		Parent = X.hudGui,
+	}, { BackgroundColor3 = "Background" })
+	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = b })
+	local edge = new("UIStroke", { Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = b })
+	local icon = iconImage(b, f.Icon, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(20, 20),
+	})
+	local name = label(b, f.Name, {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 1, 4),
+		Size = UDim2.fromOffset(96, 14),
+		TextSize = 12,
+		TextStrokeTransparency = 0.6,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	tween(b, 0.35, { Size = UDim2.fromOffset(BUBBLE, BUBBLE) }, Enum.EasingStyle.Back)
+
+	local bubble = { Frame = b, Feature = f, On = nil }
+	function bubble.paint()
+		local on = bubble.Feature.Active()
+		local t = TH()
+		edge.Color = on and (Lib.Rainbow and Color3.fromHSV(hue, 0.8, 1) or t.Accent) or t.Stroke
+		icon.ImageColor3 = on and edge.Color or t.SubText
+		name.TextColor3 = on and t.Text or t.SubText
+		if bubble.On ~= nil and bubble.On ~= on then
+			X.ping(X.hudGui, b.Position, BUBBLE)
+		end
+		bubble.On = on
+	end
+	hook(b, bubble.paint)
+
+	local from
+	X.press(b, function()
+		bubble.Feature.Toggle()
+	end, function()
+		from = b.Position
+		X.zone.Visible = true
+	end, function(d)
+		b.Position = UDim2.fromOffset(from.X.Offset + d.X, from.Y.Offset + d.Y)
+	end, function(d, at)
+		X.zone.Visible = false
+		if inside(X.zone, at) then
+			X.pins[bubble.Feature.Id] = nil
+			X.drawHud()
+			return
+		end
+		local half = BUBBLE / 2
+		local x, y, screen = X.snap(from.X.Offset + d.X - half, from.Y.Offset + d.Y - half, BUBBLE, BUBBLE + 18)
+		X.pins[bubble.Feature.Id] = { x = (x + half) / screen.X, y = (y + half) / screen.Y }
+		tween(b, 0.28, { Position = UDim2.fromOffset(x + half, y + half) }, Enum.EasingStyle.Back)
+	end)
+	return bubble
+end
+
+function X.newHudRow(f)
+	local row = new("TextButton", {
+		Size = UDim2.fromOffset(HUD_W - 12, HUD_ROW - 4),
+		Text = "",
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Parent = X.hudBody,
+	}, { BackgroundColor3 = "Surface" })
+	new("UICorner", { CornerRadius = UDim.new(0, 7), Parent = row })
+	local mark = new("Frame", {
+		Position = UDim2.fromOffset(0, 6),
+		Size = UDim2.new(0, 3, 1, -12),
+		BorderSizePixel = 0,
+		Parent = row,
+	})
+	tinted(mark, "BackgroundColor3", "Accent")
+	tinted(iconImage(row, f.Icon, {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 10, 0.5, 0),
+		Size = UDim2.fromOffset(16, 16),
+	}), "ImageColor3", "Accent")
+	local name = label(row, f.Name, {
+		Position = UDim2.fromOffset(34, 0),
+		Size = UDim2.new(1, -122, 1, 0),
+		TextSize = 14,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	local extra = label(row, "", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -44, 0, 0),
+		Size = UDim2.new(0, 42, 1, 0),
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}, "Accent")
+	local time = label(row, "", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -8, 0, 0),
+		Size = UDim2.new(0, 34, 1, 0),
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Right,
+	}, "SubText")
+
+	local data = { Frame = row, Name = name, Extra = extra, Time = time, Feature = f }
+	local ghost
+	X.press(row, function()
+		data.Feature.Toggle()
+	end, function(start)
+		ghost = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(start.X, start.Y),
+			Size = UDim2.fromOffset(BUBBLE, BUBBLE),
+			BackgroundTransparency = 0.25,
+			BorderSizePixel = 0,
+			Parent = X.hudGui,
+		}, { BackgroundColor3 = "Background" })
+		new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = ghost })
+		stroke(ghost, "Accent", 2)
+		iconImage(ghost, data.Feature.Icon, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(20, 20),
+		})
+		X.hudHint.Text = "release outside to pin"
+	end, function(_, at)
+		ghost.Position = UDim2.fromOffset(at.X, at.Y)
+	end, function(_, at)
+		ghost:Destroy()
+		if not inside(X.hudRoot, at) then
+			local half = BUBBLE / 2
+			local x, y, area = X.snap(at.X - half, at.Y - half, BUBBLE, BUBBLE + 18)
+			local id = data.Feature.Id
+			X.pins[id] = { x = (x + half) / area.X, y = (y + half) / area.Y }
+		end
+		X.drawHud()
+	end)
+	return data
+end
+
+function X.tickHud()
+	if not (X.hudGui and X.hudGui.Parent and X.hudGui.Enabled) then
+		return
+	end
+	local now = os.clock()
+	for _, row in pairs(X.hudRows) do
+		row.Time.Text = clock(now - (row.Feature.Started or now))
+	end
+	X.hudTime.Text = "session " .. clock(now - (X.hudBorn or now))
+	if Lib.Rainbow then
+		for _, bubble in pairs(X.bubbles) do
+			bubble.paint()
+		end
+	end
+end
+
+function X.drawHud()
+	local list = {}
+	for _, f in ipairs(X.features) do
+		if f.Active() then
+			if not f.Since then
+				X.hudStamp = X.hudStamp + 1
+				f.Since, f.Started = X.hudStamp, os.clock()
+			end
+			table.insert(list, f)
+		else
+			f.Since = nil
+		end
+	end
+	if not (X.hudGui and X.hudGui.Parent) then
+		if not Lib.HUDVisible or (#list == 0 and next(X.pins) == nil) then
+			return
+		end
+		X.hudBorn = X.hudBorn or os.clock()
+		X.buildHud()
+	end
+	X.hudGui.Enabled = Lib.HUDVisible
+	table.sort(list, function(a, b)
+		return a.Since < b.Since
+	end)
+
+	-- floating buttons exist whether their feature is on or off
+	local pinned = {}
+	for _, f in ipairs(X.features) do
+		if X.pins[f.Id] then
+			pinned[f.Id] = f
+		end
+	end
+	for id, bubble in pairs(X.bubbles) do
+		if not pinned[id] then
+			X.bubbles[id] = nil
+			bubble.Frame:Destroy()
+		end
+	end
+	for id, f in pairs(pinned) do
+		if X.bubbles[id] then
+			X.bubbles[id].Feature = f
+			X.bubbles[id].paint()
+		else
+			X.bubbles[id] = X.newBubble(f)
+		end
+	end
+
+	local area = X.hudArea()
+	local top = X.hudRoot.Position.Y.Offset
+	local room = math.max(1, math.floor((area.Y - top - HUD_HEAD - HUD_FOOT - 14) / HUD_ROW))
+	local shown = X.hudCollapsed and 0 or math.min(#list, room)
+	local wanted = {}
+	for i = 1, shown do
+		wanted[list[i]] = i
+	end
+
+	for f, row in pairs(X.hudRows) do
+		if not wanted[f] then
+			X.hudRows[f] = nil
+			tween(row.Frame, 0.22, { Position = UDim2.fromOffset(HUD_W + 8, row.Frame.Position.Y.Offset) })
+			task.delay(0.22, function()
+				row.Frame:Destroy()
+			end)
+		end
+	end
+	for f, i in pairs(wanted) do
+		local at = UDim2.fromOffset(6, HUD_HEAD + 4 + (i - 1) * HUD_ROW)
+		local row = X.hudRows[f]
+		if row then
+			tween(row.Frame, 0.3, { Position = at })
+		else
+			row = X.newHudRow(f)
+			X.hudRows[f] = row
+			row.Frame.Position = UDim2.fromOffset(HUD_W + 8, at.Y.Offset)
+			tween(row.Frame, 0.4, { Position = at }, Enum.EasingStyle.Back)
+		end
+		local extra = f.Value and f.Value() or (f.Key and f.Key())
+		row.Extra.Text = extra ~= nil and tostring(extra) or ""
+	end
+
+	X.hudHint.Visible = not X.hudCollapsed
+	X.hudHint.Text = #list > shown and ("+" .. (#list - shown) .. " more") or "drag a row out to pin it"
+	local height = X.hudCollapsed and HUD_HEAD or (HUD_HEAD + 4 + shown * HUD_ROW + HUD_FOOT)
+	tween(X.hudRoot, 0.3, { Size = UDim2.fromOffset(X.hudCollapsed and HUD_HEAD or HUD_W, height) })
+
+	if #list ~= X.hudCount then
+		X.hudCount = #list
+		X.hudRing.Text = tostring(#list)
+		if #list > 0 then
+			X.hudRing.Size = UDim2.fromOffset(20, 20)
+			tween(X.hudRing, 0.35, { Size = UDim2.fromOffset(30, 30) }, Enum.EasingStyle.Back)
+		end
+	end
+	X.hudRoot.Visible = #list > 0
+	X.tickHud()
+end
+
+function Lib:SetHUD(v)
+	Lib.HUDVisible = v == true
+	X.drawHud()
+end
+
+-- call it if a HudValue changes on its own
+function Lib:RefreshHUD()
+	X.drawHud()
+end
+
+-- removes every floating button
+function Lib:ClearPins()
+	X.pins = {}
+	X.drawHud()
+end
+
+---------------------------------------------------------------------------
+-- CONFIGS
+---------------------------------------------------------------------------
+-- remembers a control so configs can save and restore it.
+-- o.NoSave = true leaves it out; o.Flag (when set) is its key in the file.
+function X.option(self, o, kind, obj)
+	local win = self.Window
+	if o.NoSave or not win or not win._options then
+		return
+	end
+	local base = o.Flag
+		or table.concat({ tostring(self.Tab and self.Tab.Name), tostring(self.Group and self.Group.Name or ""), tostring(o.Name or kind) }, "/")
+	local key, n = base, 1
+	while win._keys[key] do
+		n = n + 1
+		key = base .. "#" .. n
+	end
+	win._keys[key] = true
+	table.insert(win._options, { Key = key, Kind = kind, Obj = obj })
+end
+
+function X.encode(kind, obj)
+	if kind == "keybind" then
+		local k = obj:Get()
+		return { k = k and k.Name or false, m = obj:GetMode() }
+	elseif kind == "color" then
+		return obj:Get():ToHex()
+	end
+	return obj:Get()
+end
+
+function X.decode(kind, obj, v)
+	if kind == "toggle" and type(v) == "boolean" then
+		obj:Set(v)
+	elseif kind == "slider" and type(v) == "number" then
+		obj:Set(v)
+	elseif kind == "dropdown" and v ~= nil then
+		obj:Set(v)
+	elseif kind == "textbox" and type(v) == "string" then
+		obj:Load(v)
+	elseif kind == "color" and type(v) == "string" then
+		obj:Set(Color3.fromHex(v))
+	elseif kind == "keybind" and type(v) == "table" then
+		obj:Load(type(v.k) == "string" and Enum.KeyCode[v.k] or nil, v.m)
+	end
+end
+
+-- executor file functions; without them configs live only until you leave
+function X.hasFiles()
+	return type(writefile) == "function" and type(readfile) == "function" and type(listfiles) == "function"
+end
+
+function X.folder(win)
+	local ok, place = pcall(function()
+		return game.PlaceId
+	end)
+	return win.ConfigFolder .. "/" .. tostring(ok and place or 0)
+end
+
+function X.ensure(path)
+	if type(makefolder) ~= "function" then
+		return
+	end
+	local built = ""
+	for part in string.gmatch(path, "[^/]+") do
+		built = built == "" and part or (built .. "/" .. part)
+		if not (type(isfolder) == "function" and isfolder(built)) then
+			pcall(makefolder, built)
+		end
+	end
+end
+
+function X.write(path, data)
+	if not X.hasFiles() then
+		X.memory[path] = data
+		return true
+	end
+	return (pcall(writefile, path, data))
+end
+
+function X.read(path)
+	if not X.hasFiles() then
+		return X.memory[path]
+	end
+	local ok, data = pcall(readfile, path)
+	if ok and type(data) == "string" then
+		return data
+	end
+	return nil
+end
+
+function X.clean(name)
+	name = string.gsub(tostring(name or ""), "[^%w _%-]", "")
+	name = string.match(name, "^%s*(.-)%s*$") or ""
+	return string.sub(name, 1, 32)
+end
+
 function Container:AddSection(name, side)
 	local parent, order = self.Frame, nil
 	if self.Tab == self then
@@ -1775,7 +2621,11 @@ function Container:AddButton(o)
 	})
 	bind(b, "TextColor3", "Text")
 	register(self, b, o.Name)
+	local held = X.tip(b, o.Tooltip)
 	b.Activated:Connect(function()
+		if held() then
+			return
+		end
 		b.BackgroundColor3 = TH().AccentDark
 		tween(b, 0.45, { BackgroundColor3 = TH().SurfaceAlt })
 		safe(o.Callback)
@@ -1862,15 +2712,39 @@ function Container:AddToggle(o)
 		if not silent then
 			safe(o.Callback, state)
 		end
+		X.drawHud()
 	end
 	function obj:Get()
 		return state
 	end
+	local held = X.tip(r, o.Tooltip)
 	r.Activated:Connect(function()
-		obj:Set(not state)
+		if not held() then
+			obj:Set(not state)
+		end
 	end)
 	if o.Flag then
 		Lib.Flags[o.Flag] = state
+	end
+	X.option(self, o, "toggle", obj)
+	if o.HUD ~= false then
+		table.insert(X.features, {
+			Window = self.Window,
+			Id = o.Flag or o.Name or "Toggle",
+			Name = o.HudName or o.Name or "Toggle",
+			Icon = o.Icon or "zap",
+			Toggle = function()
+				obj:Set(not state)
+			end,
+			Active = function()
+				return state
+			end,
+			Value = o.HudValue and function()
+				local ok, v = pcall(o.HudValue)
+				return ok and v or nil
+			end,
+		})
+		X.drawHud()
 	end
 	return obj
 end
@@ -1885,7 +2759,7 @@ function Container:AddSlider(o)
 
 	local barH = TOUCH and 24 or 14
 	local r = holder(self, M.Head + barH, o.Name)
-	caption(r, o.Name or "Slider")
+	X.tip(r, o.Tooltip, caption(r, o.Name or "Slider"))
 	local hit = new("Frame", {
 		BackgroundTransparency = 1,
 		Active = true,
@@ -1936,6 +2810,9 @@ function Container:AddSlider(o)
 		if changed and not silent then
 			safe(o.Callback, v)
 		end
+		if changed then
+			X.drawHud()
+		end
 	end
 	setValue(value, true, true)
 	alphaDrag(hit, function(ax)
@@ -1949,6 +2826,7 @@ function Container:AddSlider(o)
 	function obj:Get()
 		return value
 	end
+	X.option(self, o, "slider", obj)
 	return obj
 end
 
@@ -1969,7 +2847,7 @@ function Container:AddDropdown(o)
 	local closed = M.Head + M.Box
 	local root = holder(self, closed, o.Name)
 	root.ClipsDescendants = true
-	caption(root, o.Name or "Dropdown")
+	X.tip(root, o.Tooltip, caption(root, o.Name or "Dropdown"))
 	local head = flatButton(root, {
 		Position = UDim2.fromOffset(0, M.Head),
 		Size = UDim2.new(1, 0, 0, M.Box),
@@ -2126,6 +3004,7 @@ function Container:AddDropdown(o)
 			setOpen(true)
 		end
 	end
+	X.option(self, o, "dropdown", obj)
 	return obj
 end
 
@@ -2133,7 +3012,7 @@ function Container:AddTextbox(o)
 	o = o or {}
 	local r = holder(self, M.Head + M.Box, o.Name)
 	local win = self.Window
-	caption(r, o.Name or "Textbox")
+	X.tip(r, o.Tooltip, caption(r, o.Name or "Textbox"))
 	local box = new("TextBox", {
 		Position = UDim2.fromOffset(0, M.Head),
 		Size = UDim2.new(1, 0, 0, M.Box),
@@ -2172,6 +3051,14 @@ function Container:AddTextbox(o)
 	function obj:Get()
 		return box.Text
 	end
+	function obj:Load(t)
+		box.Text = t
+		if o.Flag then
+			Lib.Flags[o.Flag] = t
+		end
+		safe(o.Callback, t, false)
+	end
+	X.option(self, o, "textbox", obj)
 	return obj
 end
 
@@ -2179,63 +3066,96 @@ function Container:AddKeybind(o)
 	o = o or {}
 	local win = self.Window
 	local key = o.Default
-	local mode = o.Mode or "Press" -- Press | Hold | Toggle
+	local mode = o.Mode or "Press" -- Press | Hold | Toggle | Always
 	local state = false
 	local listening = false
+	local NEXT = { Toggle = "Hold", Hold = "Always", Always = "Toggle" }
+	local SHORT = { Toggle = "T", Hold = "H", Always = "A" }
 
 	local r = holder(self, M.Row, o.Name)
 	local touchOnly = TOUCH and not UserInputService.KeyboardEnabled
-	caption(r, o.Name or "Keybind", { Size = UDim2.new(1, -74, 1, 0) })
+	local cap = caption(r, o.Name or "Keybind", { Size = UDim2.new(1, -92, 1, 0) })
 	local btn = flatButton(r, {
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, 0, 0.5, 0),
-		Size = UDim2.new(0, 68, 1, TOUCH and -2 or 0),
+		Size = UDim2.new(0, 86, 1, TOUCH and -2 or 0),
 	})
 	bind(btn, "TextColor3", "SubText")
+	local tipText = o.Tooltip
+	if not tipText and mode ~= "Press" and not touchOnly then
+		tipText = "Click to set the key. Right click: Toggle, Hold or Always."
+	end
+	X.tip(r, tipText, cap)
+
 	local function show()
 		if touchOnly then
 			-- no keyboard: the key slot becomes an on-screen action button
 			if mode == "Toggle" then
 				btn.Text = state and "ON" or "OFF"
+			elseif mode == "Always" then
+				btn.Text = "ALWAYS"
 			else
 				btn.Text = mode == "Hold" and "HOLD" or "RUN"
 			end
 		elseif listening then
 			btn.Text = "..."
 		else
-			btn.Text = key and key.Name or "None"
+			local name = key and key.Name or "None"
+			btn.Text = SHORT[mode] and (name .. "  " .. SHORT[mode]) or name
 		end
+	end
+	local function setState(v)
+		if state == v then
+			return
+		end
+		state = v
+		if o.Flag then
+			Lib.Flags[o.Flag] = v
+		end
+		safe(o.Callback, v)
+		show()
+		X.drawBinds()
+		X.drawHud()
+	end
+	-- "Press" is a one-shot action, so it has no other modes
+	local function setMode(m)
+		if mode == "Press" or not NEXT[m] or m == mode then
+			return
+		end
+		setState(false)
+		mode = m
+		if m == "Always" then
+			setState(true)
+		end
+		show()
+		X.drawBinds()
 	end
 	show()
 	if touchOnly then
-		if mode == "Hold" then
-			btn.InputBegan:Connect(function(input)
-				if not isDown(input) or state then
-					return
-				end
-				state = true
-				safe(o.Callback, true)
-				watchPointer(input, function() end, function()
-					state = false
-					safe(o.Callback, false)
-				end)
+		btn.InputBegan:Connect(function(input)
+			if mode ~= "Hold" or not isDown(input) or state then
+				return
+			end
+			setState(true)
+			watchPointer(input, function() end, function()
+				setState(false)
 			end)
-		else
-			btn.Activated:Connect(function()
-				if mode == "Toggle" then
-					state = not state
-					show()
-					safe(o.Callback, state)
-				else
-					safe(o.Callback)
-				end
-			end)
-		end
+		end)
+		btn.Activated:Connect(function()
+			if mode == "Toggle" then
+				setState(not state)
+			elseif mode == "Press" then
+				safe(o.Callback)
+			end
+		end)
 	else
 		btn.Activated:Connect(function()
 			listening = true
 			win.Rebinding = true
 			show()
+		end)
+		btn.MouseButton2Click:Connect(function()
+			setMode(NEXT[mode])
 		end)
 	end
 	win:_conn(UserInputService.InputBegan, function(input, gp)
@@ -2243,13 +3163,19 @@ function Container:AddKeybind(o)
 			if input.UserInputType == Enum.UserInputType.Keyboard then
 				listening = false
 				win.Rebinding = false
-				if input.KeyCode == Enum.KeyCode.Backspace then
-					key = nil
-				elseif input.KeyCode ~= Enum.KeyCode.Escape then
-					key = input.KeyCode
+				if input.KeyCode ~= Enum.KeyCode.Escape then
+					if mode ~= "Always" then
+						setState(false)
+					end
+					if input.KeyCode == Enum.KeyCode.Backspace then
+						key = nil
+					else
+						key = input.KeyCode
+					end
+					safe(o.OnChange, key)
 				end
 				show()
-				safe(o.OnChange, key)
+				X.drawBinds()
 			end
 			return
 		end
@@ -2257,29 +3183,88 @@ function Container:AddKeybind(o)
 			return
 		end
 		if mode == "Hold" then
-			state = true
-			safe(o.Callback, true)
+			setState(true)
 		elseif mode == "Toggle" then
-			state = not state
-			safe(o.Callback, state)
-		else
+			setState(not state)
+		elseif mode == "Press" then
 			safe(o.Callback)
 		end
 	end)
 	win:_conn(UserInputService.InputEnded, function(input)
-		if mode == "Hold" and state and key and input.KeyCode == key then
-			state = false
-			safe(o.Callback, false)
+		if mode == "Hold" and key and input.KeyCode == key then
+			setState(false)
 		end
 	end)
+	table.insert(X.binds, {
+		Window = win,
+		Name = o.Name or "Keybind",
+		Active = function()
+			return state
+		end,
+		KeyName = function()
+			if mode == "Always" then
+				return "Always"
+			end
+			return key and key.Name or (touchOnly and "Touch" or "None")
+		end,
+		Release = function()
+			setState(false)
+		end,
+	})
+	if mode ~= "Press" and o.HUD ~= false then
+		table.insert(X.features, {
+			Window = win,
+			Id = o.Flag or o.Name or "Keybind",
+			Name = o.HudName or o.Name or "Keybind",
+			Icon = o.Icon or "key",
+			Toggle = function()
+				if mode == "Always" then
+					setMode("Toggle")
+				elseif mode == "Toggle" then
+					setState(not state)
+				end
+			end,
+			Active = function()
+				return state
+			end,
+			Key = function()
+				if mode == "Always" then
+					return "Always"
+				end
+				return key and key.Name or nil
+			end,
+		})
+	end
+	if mode == "Always" then
+		task.defer(setState, true)
+	end
 	local obj = {}
 	function obj:Set(k)
+		if mode ~= "Always" then
+			setState(false)
+		end
 		key = k
 		show()
+		X.drawBinds()
 	end
 	function obj:Get()
 		return key
 	end
+	function obj:GetMode()
+		return mode
+	end
+	function obj:SetMode(m)
+		setMode(m)
+	end
+	function obj:GetState()
+		return state
+	end
+	function obj:Load(k, m)
+		setMode(m)
+		obj:Set(k)
+		safe(o.OnChange, k)
+	end
+	X.option(self, o, "keybind", obj)
 	return obj
 end
 
@@ -2298,6 +3283,7 @@ function Container:AddColorPicker(o)
 		Parent = root,
 	})
 	caption(head, o.Name or "Color", { Size = UDim2.new(1, -40, 1, 0) })
+	local held = X.tip(head, o.Tooltip)
 	local swatch = new("Frame", {
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -2, 0.5, 0),
@@ -2389,6 +3375,9 @@ function Container:AddColorPicker(o)
 
 	local open = false
 	head.Activated:Connect(function()
+		if held() then
+			return
+		end
 		open = not open
 		tween(root, 0.22, { Size = UDim2.new(1, 0, 0, open and (M.Row + 130) or M.Row) })
 	end)
@@ -2401,6 +3390,7 @@ function Container:AddColorPicker(o)
 	function obj:Get()
 		return color
 	end
+	X.option(self, o, "color", obj)
 	return obj
 end
 
@@ -3043,6 +4033,16 @@ function Window:AddTab(name, icon)
 		end
 	end
 	tab._render = render
+	-- the indicator arrives from the side of the tab that was open before
+	function tab._slide(dir)
+		if tab._isBottom then
+			bar.Position = UDim2.fromOffset(dir * 40, 0)
+			tween(bar, 0.32, { Position = UDim2.new() })
+		else
+			bar.Position = UDim2.fromOffset(0, 7 + dir * 26)
+			tween(bar, 0.32, { Position = UDim2.fromOffset(0, 7) })
+		end
+	end
 	hook(btn, render)
 	btn.MouseEnter:Connect(function()
 		if not tab.Active and not TOUCH then
@@ -3067,6 +4067,9 @@ function Window:AddTab(name, icon)
 end
 
 function Window:SelectTab(tab, instant)
+	X.hideTip()
+	local from = self.CurrentTab and table.find(self.Tabs, self.CurrentTab)
+	local to = table.find(self.Tabs, tab)
 	for _, t in ipairs(self.Tabs) do
 		if t ~= tab and t.Active then
 			t.Active = false
@@ -3080,6 +4083,9 @@ function Window:SelectTab(tab, instant)
 	tab.Active = true
 	tab.Frame.Visible = true
 	tab._render(not instant)
+	if not instant and from and to then
+		tab._slide(from < to and -1 or 1)
+	end
 	if not instant then
 		tab.Frame.Position = UDim2.fromOffset(22, 0)
 		tween(tab.Frame, 0.35, { Position = UDim2.fromOffset(0, 0) })
@@ -3172,6 +4178,7 @@ function Window:Toggle(state)
 		return
 	end
 	self.Open = state
+	X.hideTip()
 	if self._onToggle then
 		self._onToggle(state)
 	end
@@ -3236,6 +4243,21 @@ function Window:Notify(o)
 end
 
 function Window:Destroy()
+	X.hideTip()
+	-- held and toggled binds are released so no feature stays stuck on
+	for i = #X.binds, 1, -1 do
+		if X.binds[i].Window == self then
+			X.binds[i].Release()
+			table.remove(X.binds, i)
+		end
+	end
+	X.drawBinds()
+	for i = #X.features, 1, -1 do
+		if X.features[i].Window == self then
+			table.remove(X.features, i)
+		end
+	end
+	X.drawHud()
 	for _, c in ipairs(self._conns) do
 		c:Disconnect()
 	end
@@ -3251,13 +4273,275 @@ function Window:Destroy()
 	end
 end
 
+function Window:ListConfigs()
+	local dir, out = X.folder(self), {}
+	local paths = {}
+	if X.hasFiles() then
+		local ok, list = pcall(listfiles, dir)
+		if ok and type(list) == "table" then
+			paths = list
+		end
+	else
+		for path in pairs(X.memory) do
+			table.insert(paths, path)
+		end
+	end
+	for _, path in ipairs(paths) do
+		local name = string.match(path, "([^/\\]+)%.json$")
+		if name then
+			table.insert(out, name)
+		end
+	end
+	table.sort(out)
+	return out
+end
+
+function Window:SaveConfig(name)
+	name = X.clean(name)
+	if name == "" then
+		return false, "Type a config name first."
+	end
+	local data = { options = {}, ui = {
+		theme = Lib.CurrentTheme,
+		accent = Lib.AccentOverride and Lib.AccentOverride:ToHex() or false,
+		rainbow = Lib.Rainbow,
+		speed = Lib.RainbowSpeed,
+		scale = self.UserScale,
+		key = self.ToggleKey.Name,
+		watermark = Lib._wm ~= nil and Lib._wm.Visible,
+		binds = Lib.KeybindListVisible,
+		hud = Lib.HUDVisible,
+		hudPos = X.hudPos and { x = X.hudPos.x, y = X.hudPos.y } or false,
+		hudFolded = X.hudCollapsed == true,
+		pins = X.pins,
+	} }
+	for _, opt in ipairs(self._options) do
+		data.options[opt.Key] = X.encode(opt.Kind, opt.Obj)
+	end
+	local ok, json = pcall(HttpService.JSONEncode, HttpService, data)
+	if not ok then
+		return false, "Could not encode the config."
+	end
+	X.ensure(X.folder(self))
+	if not X.write(X.folder(self) .. "/" .. name .. ".json", json) then
+		return false, "Could not write the file."
+	end
+	return true, name
+end
+
+function Window:LoadConfig(name)
+	name = X.clean(name)
+	local raw = name ~= "" and X.read(X.folder(self) .. "/" .. name .. ".json")
+	if not raw then
+		return false, "Config not found."
+	end
+	local ok, data = pcall(HttpService.JSONDecode, HttpService, raw)
+	if not ok or type(data) ~= "table" or type(data.options) ~= "table" then
+		return false, "The config file is damaged."
+	end
+	local ui = type(data.ui) == "table" and data.ui or {}
+	if ui.theme then
+		Lib:SetTheme(ui.theme)
+	end
+	if type(ui.accent) == "string" then
+		safe(function()
+			Lib:SetAccent(Color3.fromHex(ui.accent))
+		end)
+	end
+	if type(ui.speed) == "number" then
+		Lib:SetRainbow(ui.rainbow == true, ui.speed)
+	end
+	if type(ui.scale) == "number" then
+		self:SetScale(math.clamp(ui.scale, 0.7, 1.3))
+	end
+	if type(ui.key) == "string" then
+		safe(function()
+			self.ToggleKey = Enum.KeyCode[ui.key]
+		end)
+	end
+	if type(ui.watermark) == "boolean" and not TOUCH then
+		Lib:SetWatermarkVisible(ui.watermark)
+	end
+	Lib:SetKeybindList(ui.binds == true)
+	local function point(v)
+		if type(v) == "table" and type(v.x) == "number" and type(v.y) == "number" then
+			return { x = math.clamp(v.x, 0, 0.98), y = math.clamp(v.y, 0, 0.98) }
+		end
+		return nil
+	end
+	X.hudPos = point(ui.hudPos) or X.hudPos
+	X.hudCollapsed = ui.hudFolded == true
+	if type(ui.pins) == "table" then
+		-- rebuilt from scratch so buttons move to the saved places
+		for _, bubble in pairs(X.bubbles) do
+			bubble.Frame:Destroy()
+		end
+		X.bubbles, X.pins = {}, {}
+		for id, v in pairs(ui.pins) do
+			X.pins[id] = point(v)
+		end
+	end
+	X.placeDeck()
+	if type(ui.hud) == "boolean" then
+		Lib:SetHUD(ui.hud)
+	end
+	X.drawHud()
+	-- one broken entry must not stop the others
+	for _, opt in ipairs(self._options) do
+		local v = data.options[opt.Key]
+		if v ~= nil then
+			safe(X.decode, opt.Kind, opt.Obj, v)
+		end
+	end
+	if self._syncSettings then
+		self._syncSettings()
+	end
+	return true, name
+end
+
+function Window:DeleteConfig(name)
+	name = X.clean(name)
+	local path = X.folder(self) .. "/" .. name .. ".json"
+	if name == "" or not X.read(path) then
+		return false, "Config not found."
+	end
+	if X.hasFiles() then
+		if type(delfile) ~= "function" or not pcall(delfile, path) then
+			return false, "This executor cannot delete files."
+		end
+	else
+		X.memory[path] = nil
+	end
+	if self:GetAutoLoad() == name then
+		self:SetAutoLoad(nil)
+	end
+	return true, name
+end
+
+function Window:GetAutoLoad()
+	local v = X.clean(X.read(X.folder(self) .. "/autoload.txt"))
+	return v ~= "" and v or nil
+end
+
+function Window:SetAutoLoad(name)
+	X.ensure(X.folder(self))
+	return X.write(X.folder(self) .. "/autoload.txt", X.clean(name))
+end
+
+function Window:LoadAutoConfig()
+	local name = self:GetAutoLoad()
+	if not name then
+		return false
+	end
+	local ok, msg = self:LoadConfig(name)
+	Lib:Notify({ Title = "Config", Content = ok and ("Auto-loaded: " .. name) or msg, Type = ok and "Success" or "Error" })
+	return ok
+end
+
+-- ready-made config tab. Add it after your other tabs: the auto-load runs
+-- once the script has finished creating its controls.
+function Window:AddConfigTab()
+	local tab = self:AddTab("Configs", "save")
+	local files = tab:AddSection("Profiles", "Left")
+	local auto = tab:AddSection("Auto-load", "Right")
+	local nameBox, list, autoLabel
+
+	local function report(ok, msg, done)
+		Lib:Notify({ Title = "Config", Content = ok and (done .. ": " .. msg) or msg, Type = ok and "Success" or "Error" })
+	end
+	local function refreshList(select)
+		list:Refresh(self:ListConfigs())
+		list:Set(select, true)
+		local current = self:GetAutoLoad()
+		autoLabel:Set(current and ("Current: " .. current) or "Current: none")
+	end
+
+	nameBox = files:AddTextbox({ Name = "Config name", Placeholder = "my config", NoSave = true })
+	files:AddButton({
+		Name = "Save",
+		Tooltip = "Creates the config, or overwrites the selected one if the name is empty.",
+		Callback = function()
+			local name = nameBox:Get()
+			if name == "" then
+				name = list:Get()
+			end
+			local ok, msg = self:SaveConfig(name)
+			report(ok, msg, "Saved")
+			if ok then
+				nameBox:Set("")
+				refreshList(msg)
+			end
+		end,
+	})
+	list = files:AddDropdown({ Name = "Saved configs", Options = self:ListConfigs(), NoSave = true })
+	files:AddButton({
+		Name = "Load",
+		Callback = function()
+			local ok, msg = self:LoadConfig(list:Get())
+			report(ok, msg, "Loaded")
+		end,
+	})
+	local armed, armedName = 0, nil
+	files:AddButton({
+		Name = "Delete",
+		Tooltip = "Press twice to delete the selected config.",
+		Callback = function()
+			local name = list:Get()
+			if name and (armedName ~= name or os.clock() - armed > 3) then
+				armed, armedName = os.clock(), name
+				Lib:Notify({ Title = "Config", Content = "Press Delete again to remove " .. name .. ".", Type = "Warning", Duration = 3 })
+				return
+			end
+			armedName = nil
+			local ok, msg = self:DeleteConfig(name)
+			report(ok, msg, "Deleted")
+			if ok then
+				refreshList(nil)
+			end
+		end,
+	})
+
+	autoLabel = auto:AddLabel("")
+	auto:AddButton({
+		Name = "Auto-load selected",
+		Tooltip = "Loads this config every time the script starts.",
+		Callback = function()
+			local name = list:Get()
+			if not name then
+				report(false, "Select a config first.")
+				return
+			end
+			self:SetAutoLoad(name)
+			refreshList(name)
+		end,
+	})
+	auto:AddButton({
+		Name = "Disable auto-load",
+		Callback = function()
+			self:SetAutoLoad(nil)
+			refreshList(list:Get())
+		end,
+	})
+	if not X.hasFiles() then
+		auto:AddLabel("No file access here: configs last only for this session.")
+	end
+	refreshList(nil)
+	task.defer(function()
+		if self.Gui and self.Gui.Parent then
+			self:LoadAutoConfig()
+		end
+	end)
+	return tab
+end
+
 -- ready-made settings tab (theme, accent, scale, key, watermark)
 function Window:AddSettingsTab()
 	local tab = self:AddTab("Settings", "settings")
 
 	local look = tab:AddSection("Appearance", "Left")
 	local accentPicker
-	look:AddDropdown({
+	local themeList = look:AddDropdown({
+		NoSave = true,
 		Name = "Theme",
 		Options = Lib.ThemeOrder,
 		Default = Lib.CurrentTheme,
@@ -3269,6 +4553,7 @@ function Window:AddSettingsTab()
 		end,
 	})
 	accentPicker = look:AddColorPicker({
+		NoSave = true,
 		Name = "Accent color",
 		Default = Lib:GetAccent(),
 		Callback = function(c)
@@ -3282,14 +4567,17 @@ function Window:AddSettingsTab()
 			accentPicker:Set(Lib:GetAccent(), true)
 		end,
 	})
-	look:AddToggle({
+	local rainbow = look:AddToggle({
+		NoSave = true,
+		HUD = false,
 		Name = "Rainbow",
 		Default = Lib.Rainbow,
 		Callback = function(v)
 			Lib:SetRainbow(v)
 		end,
 	})
-	look:AddSlider({
+	local speed = look:AddSlider({
+		NoSave = true,
 		Name = "Rainbow speed",
 		Min = 0.05,
 		Max = 1,
@@ -3301,7 +4589,8 @@ function Window:AddSettingsTab()
 	})
 
 	local ui = tab:AddSection("Interface", "Right")
-	ui:AddSlider({
+	local scaleSlider = ui:AddSlider({
+		NoSave = true,
 		Name = "UI scale",
 		Min = 0.7,
 		Max = 1.3,
@@ -3311,8 +4600,10 @@ function Window:AddSettingsTab()
 			self:SetScale(v)
 		end,
 	})
+	local menuKey
 	if UserInputService.KeyboardEnabled then
-		ui:AddKeybind({
+		menuKey = ui:AddKeybind({
+			NoSave = true,
 			Name = "Menu key",
 			Default = self.ToggleKey,
 			OnChange = function(k)
@@ -3322,13 +4613,56 @@ function Window:AddSettingsTab()
 			end,
 		})
 	end
-	ui:AddToggle({
+	local watermark = ui:AddToggle({
+		NoSave = true,
+		HUD = false,
 		Name = "Watermark",
 		Default = Lib._wm ~= nil and Lib._wm.Visible,
 		Callback = function(v)
 			Lib:SetWatermarkVisible(v)
 		end,
 	})
+
+	local bindList = ui:AddToggle({
+		NoSave = true,
+		HUD = false,
+		Name = "Keybind list",
+		Tooltip = "Small draggable window with the binds that are active.",
+		Default = Lib.KeybindListVisible,
+		Callback = function(v)
+			Lib:SetKeybindList(v)
+		end,
+	})
+	local hudToggle = ui:AddToggle({
+		NoSave = true,
+		HUD = false,
+		Name = "Active features HUD",
+		Tooltip = "Drag the header to move it. Drag a row out to make a floating button.",
+		Default = Lib.HUDVisible,
+		Callback = function(v)
+			Lib:SetHUD(v)
+		end,
+	})
+	ui:AddButton({
+		Name = "Remove floating buttons",
+		Callback = function()
+			Lib:ClearPins()
+		end,
+	})
+	-- shows the values a loaded config applied, without firing callbacks again
+	self._syncSettings = function()
+		themeList:Set(Lib.CurrentTheme, true)
+		accentPicker:Set(Lib:GetAccent(), true)
+		rainbow:Set(Lib.Rainbow, true)
+		speed:Set(Lib.RainbowSpeed, true)
+		scaleSlider:Set(self.UserScale, true)
+		if menuKey then
+			menuKey:Set(self.ToggleKey)
+		end
+		watermark:Set(Lib._wm ~= nil and Lib._wm.Visible, true)
+		bindList:Set(Lib.KeybindListVisible, true)
+		hudToggle:Set(Lib.HUDVisible, true)
+	end
 
 	local sys = tab:AddSection("System", "Right")
 	sys:AddButton({
@@ -3369,6 +4703,9 @@ function Lib:CreateWindow(o)
 		ToggleKey = o.ToggleKey or Enum.KeyCode.RightShift,
 		UserScale = 1,
 		Rebinding = false,
+		ConfigFolder = o.ConfigFolder or "ZenWareUI",
+		_options = {},
+		_keys = {},
 	}, Window)
 
 	local W = (o.Size and o.Size.X.Offset) or 720
@@ -3396,6 +4733,7 @@ function Lib:CreateWindow(o)
 		Active = true,
 		Parent = gui,
 	}, { BackgroundColor3 = "Background" })
+	X.shadow(main)
 	doubleBorder(main)
 	local scale = new("UIScale", { Scale = targetScale() * 0.92, Parent = main })
 	tween(scale, 0.3, { Scale = targetScale() }, Enum.EasingStyle.Back)
@@ -3896,6 +5234,16 @@ function Lib:Unload()
 	end
 	if Lib._wm then
 		Lib._wm:Destroy()
+	end
+	Lib.KeybindListVisible = false
+	Lib.HUDVisible = true
+	X.hudPos, X.hudRows, X.hudCount = nil, {}, 0
+	X.pins, X.bubbles, X.hudCollapsed, X.hudBorn = {}, {}, false, nil
+	for _, key in ipairs({ "listGui", "tipGui", "hudGui" }) do
+		if X[key] then
+			X[key]:Destroy()
+			X[key] = nil
+		end
 	end
 	if Lib._notifGui then
 		Lib._notifGui:Destroy()

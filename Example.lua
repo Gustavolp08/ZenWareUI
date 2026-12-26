@@ -47,12 +47,17 @@ local Controls = Main:AddSection("Controls", "Left")
 Controls:AddLabel("Basic elements of the library.")
 Controls:AddButton({
 	Name = "Notify me",
+	Tooltip = "Shows a test notification.",
 	Callback = function()
 		ZenWare:Notify({ Title = "Hello", Content = "Button clicked successfully.", Type = "Info", Duration = 4 })
 	end,
 })
 Controls:AddToggle({
 	Name = "Enable feature",
+	Icon = "rocket", -- shown on the HUD and on its floating button
+	HudValue = function() -- optional text shown next to the name in the HUD
+		return ZenWare.Flags.speed and (ZenWare.Flags.speed .. " %")
+	end,
 	-- Style = "Checkbox", -- square box instead of the switch
 	Default = false,
 	Flag = "feature",
@@ -62,6 +67,7 @@ Controls:AddToggle({
 })
 Controls:AddSlider({
 	Name = "Speed",
+	Tooltip = "Example slider. The value is saved in configs.",
 	Min = 0,
 	Max = 100,
 	Default = 25,
@@ -113,10 +119,20 @@ Inputs:AddColorPicker({
 	end,
 })
 
+Controls:AddKeybind({
+	Name = "Auto feature",
+	Default = Enum.KeyCode.G,
+	Mode = "Toggle", -- right click the key to switch Toggle / Hold / Always
+	Callback = function(active)
+		print("auto feature:", active)
+	end,
+})
+
 ---------------------------------------------------------------- Appearance (theme / accent / rainbow)
 local Look = Main:AddSection("Appearance", "Left")
 local accentPicker
 Look:AddDropdown({
+	NoSave = true,
 	Name = "Theme",
 	Options = ZenWare.ThemeOrder, -- Zen | Midnight | Lime | Violet | Dark+ | White | Demon
 	Default = ZenWare.CurrentTheme,
@@ -126,6 +142,7 @@ Look:AddDropdown({
 	end,
 })
 accentPicker = Look:AddColorPicker({
+	NoSave = true,
 	Name = "Main color (accent)",
 	Default = ZenWare:GetAccent(),
 	Callback = function(color)
@@ -140,6 +157,8 @@ Look:AddButton({
 	end,
 })
 Look:AddToggle({
+	NoSave = true,
+	HUD = false, -- not a feature, keep it out of the HUD
 	Name = "Rainbow",
 	Default = false,
 	Callback = function(on)
@@ -147,6 +166,7 @@ Look:AddToggle({
 	end,
 })
 Look:AddSlider({
+	NoSave = true,
 	Name = "Rainbow speed",
 	Min = 0.05,
 	Max = 1,
@@ -179,6 +199,7 @@ Avatar:AddButton({
 })
 Avatar:AddToggle({
 	Name = "Auto rotate",
+	HUD = false,
 	Default = true,
 	Callback = function(v)
 		view:SetAutoRotate(v)
@@ -186,6 +207,7 @@ Avatar:AddToggle({
 })
 Avatar:AddToggle({
 	Name = "Show accessories",
+	HUD = false,
 	Default = true,
 	Callback = function(v)
 		view:SetAccessories(v)
@@ -217,6 +239,7 @@ end)
 ---------------------------------------------------------------- Settings (ready-made)
 Window:AddCategory("Misc")
 Window:AddSettingsTab()
+Window:AddConfigTab() -- keep it last: the auto-load restores the controls above
 
 ZenWare:Notify({
 	Title = "ZenWare UI " .. ZenWare.Version,
