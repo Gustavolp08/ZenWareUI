@@ -34,7 +34,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "3.7.0",
+	Version = "3.9.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -237,6 +237,10 @@ local function buildActive()
 			t.AccentDark = Lib.AccentOverride:Lerp(Color3.new(0, 0, 0), 0.5)
 		end
 	end
+	-- colors being edited and not yet saved as a theme
+	for k, v in pairs(Lib.Draft or {}) do
+		t[k] = v
+	end
 	Lib.Active = t
 end
 buildActive()
@@ -304,6 +308,7 @@ function Lib:SetTheme(name, instant)
 	end
 	Lib.CurrentTheme = name
 	Lib.AccentOverride = nil
+	Lib.Draft = nil
 	buildActive()
 	refresh(instant)
 	if X.animateGradient then
@@ -332,6 +337,9 @@ end
 -- changes the main (accent) color of the current theme, e.g. the blue of Dark+
 function Lib:SetAccent(color, animated)
 	Lib.AccentOverride = color
+	if Lib.Draft then
+		Lib.Draft.Accent, Lib.Draft.AccentDark, Lib.Draft.OnAccent = nil, nil, nil
+	end
 	buildActive()
 	refresh(animated ~= true)
 end
@@ -871,6 +879,7 @@ local function doubleBorder(frame)
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(1, 1),
 		Size = UDim2.new(1, -2, 1, -2),
+		Name = "Border",
 		ZIndex = 30,
 		Parent = frame,
 	})
@@ -1967,6 +1976,12 @@ end
 
 -- remembers an element so the search box can find it
 local function register(self, frame, name)
+	if self.Window and (self.Window.Style or "Default") ~= "Default" then
+		self.Window:_styleLater()
+	end
+	if self.Window and self.Window.Compact then
+		self.Window:_compactLater()
+	end
 	local tab = self.Tab
 	local anchor = self.Anchor
 	if anchor then
@@ -3010,9 +3025,20 @@ function X.paintPanels(win)
 	if win.BlurEnabled then
 		seeThrough = math.max(seeThrough, 0.3) -- frosted glass
 	end
+	if win.Constellation then
+		seeThrough = math.max(seeThrough, 0.35)
+	end
 	for i = #win._panels, 1, -1 do
 		local panel = win._panels[i]
 		panel.BackgroundTransparency = seeThrough
+	end
+	-- square bars would poke out of rounded corners: let the window show instead
+	for _, part in ipairs(win._frameParts or {}) do
+		if win.Style == "Glass" then
+			part.BackgroundTransparency = 1
+		else
+			part.BackgroundTransparency = seeThrough
+		end
 	end
 end
 
@@ -3192,6 +3218,10 @@ function Container:AddSection(name, side)
 	bind(title, "BackgroundColor3", "Surface")
 	X.panel(self.Window, box)
 	X.panel(self.Window, title)
+	if self.Tab then
+		self.Tab._boxes = self.Tab._boxes or {}
+		table.insert(self.Tab._boxes, box)
+	end
 	local group = { Frame = wrap, Name = string.lower(plain(name)), Title = tostring(name or "") }
 	return setmetatable({ Window = self.Window, Tab = self.Tab, Frame = box, Group = group, _order = 0 }, Container)
 end
@@ -3307,6 +3337,8 @@ function Container:AddToggle(o)
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, false)
 
+	self.Window._rows = self.Window._rows or {}
+	table.insert(self.Window._rows, r)
 	local function render(animate)
 		paintGradient()
 		local t = TH()
@@ -3327,6 +3359,7 @@ function Container:AddToggle(o)
 	hook(mark, render)
 
 	local obj = {}
+	local container = self
 	function obj:Set(v, silent)
 		state = v == true
 		render(true)
@@ -3336,6 +3369,9 @@ function Container:AddToggle(o)
 		X.drawHud()
 		if not silent then
 			Lib:PlaySound("Click")
+			if state then
+				X.wave(container.Window, mark)
+			end
 			if o.HUD ~= false then
 				Lib:Island((o.Name or "Toggle") .. (state and "  ON" or "  OFF"))
 			end
@@ -3347,7 +3383,6 @@ function Container:AddToggle(o)
 	end
 	-- a gear beside the switch; the controls added to it open in a floating panel
 	local options
-	local container = self
 	function obj:AddOptions()
 		if not options then
 			local size = TOUCH and 26 or 16
@@ -4781,6 +4816,12 @@ function Window:AddTab(name, icon)
 		txt.Position = UDim2.new(0, left + ((tab.Active and not bottom) and 3 or 0), 0, bottom and 21 or 0)
 		txt.Size = UDim2.new(1, -(left + 2), 1, bottom and -21 or 0)
 		txt.TextXAlignment = bottom and Enum.TextXAlignment.Center or Enum.TextXAlignment.Left
+		local rail = self.Style == "Rail" and not bottom
+		txt.Visible = not rail
+		if rail then
+			mark.AnchorPoint = Vector2.new(0.5, 0.5)
+			mark.Position = UDim2.fromScale(0.5, 0.5)
+		end
 	end
 	local function render(animate)
 		local t = TH()
@@ -4859,6 +4900,7 @@ function Window:SelectTab(tab, instant)
 		if self._veil then
 			self._veil(self.Content, 0.28)
 		end
+		X.cascade(self, tab)
 	end
 	self.CurrentTab = tab
 	if self._onTab then
@@ -5595,6 +5637,14 @@ function Window:SaveConfig(name)
 		gradient = Lib.Gradient and { Lib.Gradient[1]:ToHex(), Lib.Gradient[2]:ToHex() } or false,
 		gradientMode = Lib.GradientMode or false,
 		gradientSpeed = Lib.GradientSpeed,
+		compact = self.Compact == true,
+		style = self.Style or "Default",
+		borderLight = self.BorderLight == true,
+		spotlight = self.Spotlight == true,
+		constellation = self.Constellation == true,
+		wave = self.Wave ~= false,
+		crosshair = X.packCrosshair(),
+		animations = self.Animations ~= false,
 		size = self.BaseSize and { x = self.BaseSize.X, y = self.BaseSize.Y } or false,
 	} }
 	for _, opt in ipairs(self._options) do
@@ -5742,6 +5792,30 @@ function Window:LoadConfig(name)
 			Lib:SetGradientMode(ui.gradientMode or "Static")
 		elseif ui.gradientMode then
 			Lib:SetGradientMode(ui.gradientMode)
+		end
+		if ui.style then
+			self:SetStyle(ui.style)
+		end
+		if type(ui.borderLight) == "boolean" then
+			self:SetBorderLight(ui.borderLight)
+		end
+		if type(ui.spotlight) == "boolean" then
+			self:SetSpotlight(ui.spotlight)
+		end
+		if type(ui.constellation) == "boolean" then
+			self:SetConstellation(ui.constellation)
+		end
+		if type(ui.wave) == "boolean" then
+			self.Wave = ui.wave
+		end
+		if type(ui.crosshair) == "table" then
+			X.unpackCrosshair(ui.crosshair)
+		end
+		if type(ui.compact) == "boolean" then
+			self:SetCompact(ui.compact)
+		end
+		if type(ui.animations) == "boolean" then
+			self.Animations = ui.animations
 		end
 		if type(ui.size) == "table" then
 			self:SetSize(ui.size.x, ui.size.y)
@@ -5944,6 +6018,9 @@ function Window:AddSettingsTab()
 		Default = Lib.CurrentTheme,
 		Callback = function(v)
 			Lib:SetTheme(v)
+			if X.onTheme then
+				X.onTheme()
+			end
 			if accentPicker then
 				accentPicker:Set(Lib:GetAccent(), true)
 			end
@@ -6210,8 +6287,167 @@ function Window:AddSettingsTab()
 		end,
 	})
 
+	local compact = ui:AddToggle({
+		NoSave = true,
+		HUD = false,
+		Name = "Compact mode",
+		Tooltip = "Tighter spacing, so more fits on screen.",
+		Default = self.Compact == true,
+		Callback = function(v)
+			self:SetCompact(v)
+		end,
+	})
+	local animations = ui:AddToggle({
+		NoSave = true,
+		HUD = false,
+		Name = "Tab animations",
+		Default = self.Animations ~= false,
+		Callback = function(v)
+			self.Animations = v
+		end,
+	})
+
+	-- THEME EDITOR: live colors, saved as a new theme
+	local editor = tab:AddSection("Theme editor", "Right")
+	local parts = {
+		{ "Background", "Background" }, { "Surface", "Panels" }, { "SurfaceAlt", "Controls" },
+		{ "Stroke", "Borders" }, { "Accent", "Accent" }, { "Text", "Text" }, { "SubText", "Secondary text" },
+	}
+	local pickers = {}
+	for _, part in ipairs(parts) do
+		pickers[part[1]] = editor:AddColorPicker({
+			NoSave = true,
+			Name = part[2],
+			Default = Lib.Active[part[1]],
+			Callback = function(c)
+				Lib:EditTheme(part[1], c)
+			end,
+		})
+	end
+	local function showColors()
+		for key, picker in pairs(pickers) do
+			picker:Set(Lib.Active[key], true)
+		end
+	end
+	local themeName = editor:AddTextbox({ NoSave = true, Name = "Theme name", Placeholder = "My theme" })
+	editor:AddButton({
+		Name = "Save theme",
+		Callback = function()
+			local ok, message = self:SaveTheme(themeName:Get())
+			if ok then
+				themeList:Refresh(Lib.ThemeOrder)
+				themeList:Set(message, true)
+			end
+			Lib:Notify({ Title = "Theme", Content = ok and (message .. " saved.") or message, Type = ok and "Success" or "Error" })
+		end,
+	})
+	editor:AddButton({
+		Name = "Discard changes",
+		Callback = function()
+			Lib:SetTheme(Lib.CurrentTheme)
+			showColors()
+		end,
+	})
+	editor:AddButton({
+		Name = "Delete this theme",
+		Callback = function()
+			local name = Lib.CurrentTheme
+			self:Confirm({
+				Title = "Delete theme " .. name .. "?",
+				Text = "Built-in themes cannot be deleted.",
+				ConfirmText = "Delete",
+				Danger = true,
+				Callback = function()
+					local ok, message = self:DeleteTheme(name)
+					if ok then
+						themeList:Refresh(Lib.ThemeOrder)
+						themeList:Set(Lib.CurrentTheme, true)
+						showColors()
+					end
+					Lib:Notify({ Title = "Theme", Content = message, Type = ok and "Success" or "Error" })
+				end,
+			})
+		end,
+	})
+	X.onTheme = showColors
+
+	local fx = tab:AddSection("Style and effects", "Left")
+	local style = fx:AddDropdown({
+		NoSave = true,
+		Name = "Window style",
+		Options = Lib.Styles,
+		Default = self.Style or "Default",
+		Callback = function(v)
+			self:SetStyle(v)
+		end,
+	})
+	local function switch(name, value, apply, tip)
+		return fx:AddToggle({ NoSave = true, HUD = false, Name = name, Default = value, Tooltip = tip, Callback = apply })
+	end
+	local border = switch("Border light", self.BorderLight == true, function(v)
+		self:SetBorderLight(v)
+	end)
+	local spot = switch("Spotlight", self.Spotlight == true, function(v)
+		self:SetSpotlight(v)
+	end, "A soft glow that follows the pointer. Costs a little FPS.")
+	local stars = switch("Constellation", self.Constellation == true, function(v)
+		self:SetConstellation(v)
+	end, "Linked dots floating behind the menu. Costs some FPS.")
+	local wave = switch("Toggle pulse", self.Wave ~= false, function(v)
+		self.Wave = v
+	end)
+	fx:AddButton({
+		Name = "Preview target card",
+		Callback = function()
+			local card = Lib:TargetHUD()
+			card:Set({ Name = LocalPlayer.DisplayName, UserId = LocalPlayer.UserId, Health = 72, MaxHealth = 100, Distance = 24 })
+			task.delay(6, function()
+				card:Hide()
+			end)
+		end,
+	})
+
+	local sight = tab:AddSection("Crosshair", "Right")
+	local box = holder(sight, 84)
+	corner(box, 6)
+	local stage = new("Frame", { Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, ClipsDescendants = true, Parent = box }, { BackgroundColor3 = "Background" })
+	corner(stage, 6)
+	X.preview = X.drawCrosshair(stage)
+	local function cross(key)
+		return function(v)
+			Lib:SetCrosshair({ [key] = v })
+		end
+	end
+	local c = Lib.Crosshair
+	local sightOn = sight:AddToggle({ NoSave = true, HUD = false, Name = "Show crosshair", Default = c.Enabled, Callback = cross("Enabled") })
+	local sightDot = sight:AddToggle({ NoSave = true, HUD = false, Name = "Center dot", Default = c.Dot, Callback = cross("Dot") })
+	local sightOutline = sight:AddToggle({ NoSave = true, HUD = false, Name = "Outline", Default = c.Outline, Callback = cross("Outline") })
+	local sightSize = sight:AddSlider({ NoSave = true, Name = "Length", Min = 0, Max = 30, Default = c.Size, Callback = cross("Size") })
+	local sightGap = sight:AddSlider({ NoSave = true, Name = "Gap", Min = 0, Max = 20, Default = c.Gap, Callback = cross("Gap") })
+	local sightThick = sight:AddSlider({ NoSave = true, Name = "Thickness", Min = 1, Max = 8, Default = c.Thickness, Callback = cross("Thickness") })
+	local sightColor = sight:AddColorPicker({ NoSave = true, Name = "Color", Default = c.Color, Callback = cross("Color") })
+	local function showLook()
+		style:Set(self.Style or "Default", true)
+		border:Set(self.BorderLight == true, true)
+		spot:Set(self.Spotlight == true, true)
+		stars:Set(self.Constellation == true, true)
+		wave:Set(self.Wave ~= false, true)
+		local now = Lib.Crosshair
+		sightOn:Set(now.Enabled, true)
+		sightDot:Set(now.Dot, true)
+		sightOutline:Set(now.Outline, true)
+		sightSize:Set(now.Size, true)
+		sightGap:Set(now.Gap, true)
+		sightThick:Set(now.Thickness, true)
+		sightColor:Set(now.Color, true)
+	end
+
 	-- shows the values a loaded config applied, without firing callbacks again
 	self._syncSettings = function()
+		showLook()
+		compact:Set(self.Compact == true, true)
+		animations:Set(self.Animations ~= false, true)
+		showColors()
 		island:Set(Lib.IslandEnabled == true, true)
 		glass:Set(self.BlurEnabled == true, true)
 		sounds:Set(Lib.SoundsEnabled ~= false, true)
@@ -6286,6 +6522,7 @@ function Lib:CreateWindow(o)
 	if o.Logo then
 		Lib.Logo = o.Logo
 	end
+	X.loadThemes(o.ConfigFolder or "ZenWareUI")
 	if o.Theme then
 		Lib:SetTheme(o.Theme, true)
 	end
@@ -6672,6 +6909,9 @@ function Lib:CreateWindow(o)
 			head.Visible = not bottom
 		end
 		win._bottom = bottom
+		if win.Style == "Rail" and not bottom then
+			heading.Visible = false
+		end
 		if win._grip then
 			win._grip.Visible = not bottom and not minimized
 		end
@@ -6703,7 +6943,16 @@ function Lib:CreateWindow(o)
 			tabList.ScrollingDirection = Enum.ScrollingDirection.X
 			tabList.CanvasSize = UDim2.fromOffset(n * each, 0)
 		else
-			local SIDE = w < 560 and 144 or 176
+			local rail = win.Style == "Rail"
+			local SIDE = rail and 52 or (w < 560 and 144 or 176)
+			for _, d in ipairs(card:GetChildren()) do
+				if d:IsA("TextLabel") then
+					d.Visible = not rail
+				end
+			end
+			for _, head in ipairs(win._categories) do
+				head.Visible = not rail
+			end
 			side.Position = UDim2.new()
 			side.Size = UDim2.new(0, SIDE, 1, 0)
 			sideLine.Position = UDim2.new(1, -1, 0, 0)
@@ -6802,11 +7051,15 @@ function Lib:CreateWindow(o)
 	win._clip = clip
 	X.kitten(win, main)
 	X.backdrop(win, main)
+	X.styleParts(win, main, clip, top, side, foot, o)
 	if o.Island ~= false then
 		Lib:SetIsland(true, o.Title)
 	end
 	if o.Blur then
 		win:SetBlur(true)
+	end
+	if o.Compact then
+		win:SetCompact(true)
 	end
 	win:_unfold()
 
@@ -7239,6 +7492,7 @@ function Container:AddSubTab(name)
 			other._render()
 		end
 		tab.Frame.CanvasPosition = Vector2.new(0, 0)
+		X.cascade(win, sub)
 	end
 	button.Activated:Connect(function()
 		Lib:PlaySound("Click")
@@ -7375,6 +7629,8 @@ function X.removeExtras()
 		end
 	end
 	X.soundCache = nil
+	X.cross, X.preview, X.target = nil, nil, nil
+	Lib.Crosshair.Enabled = false
 	Lib.Gradient, Lib.GradientMode = nil, nil
 	if X.gradientConn then
 		X.gradientConn:Disconnect()
@@ -7447,6 +7703,620 @@ function Lib:SetGradientMode(mode)
 	Lib.GradientMode = mode
 	applyGradient()
 	return true
+end
+
+---------------------------------------------------------------------------
+-- THEME EDITOR
+---------------------------------------------------------------------------
+X.builtin = {}
+for name in pairs(Lib.Themes) do
+	X.builtin[name] = true
+end
+X.colorKeys = { "Background", "Surface", "SurfaceAlt", "Hover", "Stroke", "Accent", "AccentDark",
+	"Text", "SubText", "OnAccent", "Success", "Warning", "Error" }
+
+-- changes one color right away; the shades that depend on it follow
+function Lib:EditTheme(key, color)
+	Lib.Draft = Lib.Draft or {}
+	Lib.Draft[key] = color
+	if key == "Accent" then
+		Lib.AccentOverride = nil
+		Lib.Draft.AccentDark = color:Lerp(Color3.new(0, 0, 0), 0.5)
+		local bright = color.R * 0.3 + color.G * 0.59 + color.B * 0.11 > 0.55
+		Lib.Draft.OnAccent = bright and Color3.fromRGB(20, 18, 14) or Color3.new(1, 1, 1)
+	elseif key == "SurfaceAlt" then
+		Lib.Draft.Hover = color:Lerp(Lib.Active.Text, 0.08)
+	end
+	buildActive()
+	refresh(true)
+end
+
+local function themesPath(folder)
+	return folder .. "/themes.json"
+end
+
+local function writeThemes(folder)
+	local data = {}
+	for name, theme in pairs(Lib.Themes) do
+		if theme.Saved then
+			local entry = { Kitten = theme.Kitten, Logo = theme.Logo, colors = {} }
+			for _, key in ipairs(X.colorKeys) do
+				entry.colors[key] = theme[key]:ToHex()
+			end
+			data[name] = entry
+		end
+	end
+	X.ensure(folder)
+	local ok, json = pcall(HttpService.JSONEncode, HttpService, data)
+	return ok and X.write(themesPath(folder), json)
+end
+
+function X.loadThemes(folder)
+	local raw = X.read(themesPath(folder))
+	if not raw then
+		return
+	end
+	local ok, data = pcall(HttpService.JSONDecode, HttpService, raw)
+	if not ok or type(data) ~= "table" then
+		warn("[ZenWareUI] themes.json could not be read")
+		return
+	end
+	for name, entry in pairs(data) do
+		if not X.builtin[name] and type(entry) == "table" and type(entry.colors) == "table" then
+			local colors = { Saved = true, Kitten = entry.Kitten, Logo = entry.Logo }
+			for _, key in ipairs(X.colorKeys) do
+				local good, color = pcall(Color3.fromHex, entry.colors[key])
+				if good then
+					colors[key] = color
+				end
+			end
+			Lib:RegisterTheme(name, colors)
+		end
+	end
+end
+
+function Window:SaveTheme(name)
+	name = X.clean(name)
+	if name == "" then
+		return false, "Type a theme name first."
+	end
+	if X.builtin[name] then
+		return false, "That name belongs to a built-in theme."
+	end
+	local base = Lib.Themes[Lib.CurrentTheme]
+	local theme = { Saved = true, Kitten = base.Kitten, Logo = base.Logo }
+	for _, key in ipairs(X.colorKeys) do
+		theme[key] = Lib.Active[key]
+	end
+	Lib:RegisterTheme(name, theme)
+	Lib:SetTheme(name, true)
+	if not writeThemes(self.ConfigFolder) then
+		return false, "Could not write themes.json."
+	end
+	return true, name
+end
+
+function Window:DeleteTheme(name)
+	local theme = Lib.Themes[name]
+	if not theme or X.builtin[name] or not theme.Saved then
+		return false, "Only themes you saved can be deleted."
+	end
+	Lib.Themes[name] = nil
+	local at = table.find(Lib.ThemeOrder, name)
+	if at then
+		table.remove(Lib.ThemeOrder, at)
+	end
+	if Lib.CurrentTheme == name then
+		Lib:SetTheme("Zen")
+	end
+	writeThemes(self.ConfigFolder)
+	return true, name .. " deleted."
+end
+
+---------------------------------------------------------------------------
+-- COMPACT MODE AND TAB CASCADE
+---------------------------------------------------------------------------
+-- spacing only: text and touch targets stay readable
+function Window:_compact()
+	self._spacing = self._spacing or {}
+	local saved = self._spacing
+	local on = self.Compact == true
+	local function apply(inst, props)
+		if not saved[inst] then
+			saved[inst] = {}
+			for p in pairs(props) do
+				saved[inst][p] = inst[p]
+			end
+		end
+		for p, fn in pairs(props) do
+			local normal = saved[inst][p]
+			if normal ~= nil then
+				inst[p] = on and fn(normal) or normal
+			end
+		end
+	end
+	local function tight(u)
+		return UDim.new(u.Scale, math.floor(u.Offset * 0.35))
+	end
+	local function half(u)
+		return UDim.new(u.Scale, math.floor(u.Offset * 0.5))
+	end
+	for _, tab in ipairs(self.Tabs) do
+		for _, d in ipairs(tab.Frame:GetDescendants()) do
+			if d:IsA("UIListLayout") then
+				apply(d, { Padding = tight })
+			elseif d:IsA("UIPadding") then
+				apply(d, { PaddingTop = half, PaddingBottom = half })
+			end
+		end
+	end
+	for _, row in ipairs(self._rows or {}) do
+		apply(row, { Size = function(size)
+			return UDim2.new(size.X.Scale, size.X.Offset, 0, size.Y.Offset - (TOUCH and 6 or 2))
+		end })
+	end
+end
+
+function Window:_compactLater()
+	if self._compactQueued then
+		return
+	end
+	self._compactQueued = true
+	task.defer(function()
+		self._compactQueued = false
+		if self.Gui and self.Gui.Parent then
+			self:_compact()
+		end
+	end)
+end
+
+function Window:SetCompact(on)
+	self.Compact = on == true
+	self:_compact()
+end
+
+-- sections of the page come in one after the other
+function X.cascade(win, page)
+	if win.Animations == false then
+		return
+	end
+	local boxes = {}
+	local function add(p)
+		for _, box in ipairs(p._boxes or {}) do
+			table.insert(boxes, box)
+		end
+	end
+	add(page)
+	for _, sub in ipairs(page._subs or {}) do
+		if sub.Active then
+			add(sub)
+		end
+	end
+	for i, box in ipairs(boxes) do
+		box.Position = UDim2.fromOffset(34, 7)
+		task.delay((i - 1) * 0.06, function()
+			if box.Parent then
+				tween(box, 0.4, { Position = UDim2.fromOffset(0, 7) })
+			end
+		end)
+	end
+end
+
+---------------------------------------------------------------------------
+-- WINDOW STYLES
+---------------------------------------------------------------------------
+Lib.Styles = { "Default", "Skeet", "Rail", "Glass" }
+
+function X.styleParts(win, main, clip, top, side, foot, o)
+	win._clip, win._frameParts = clip, { top, side, foot }
+	win._mainCorner = new("UICorner", { CornerRadius = UDim.new(0, 0), Parent = main })
+	local border = main:FindFirstChild("Border")
+	if border then
+		new("UICorner", { CornerRadius = UDim.new(0, 0), Parent = border })
+	end
+	if o.Style then
+		win:SetStyle(o.Style)
+	end
+	win:SetBorderLight(o.BorderLight == true)
+	win:SetSpotlight(o.Spotlight == true)
+	win:SetConstellation(o.Constellation == true)
+end
+
+function Window:_style()
+	local style = self.Style or "Default"
+	self._radius = self._radius or {}
+	for _, d in ipairs(self.Gui:GetDescendants()) do
+		if d:IsA("UICorner") and d.CornerRadius.Scale == 0 then
+			local normal = self._radius[d]
+			if not normal then
+				normal = d.CornerRadius
+				self._radius[d] = normal
+			end
+			local r = normal.Offset
+			if style == "Skeet" then
+				r = 0
+			elseif style == "Glass" then
+				r = math.min(r * 2 + 2, 12)
+			end
+			d.CornerRadius = UDim.new(0, r)
+		end
+	end
+	local round = style == "Glass" and 14 or 0
+	for _, d in ipairs({ self.Main, self.Main:FindFirstChild("Border") }) do
+		local c = d and d:FindFirstChildOfClass("UICorner")
+		if c then
+			c.CornerRadius = UDim.new(0, round)
+		end
+	end
+end
+
+function Window:_styleLater()
+	if self._styleQueued then
+		return
+	end
+	self._styleQueued = true
+	task.defer(function()
+		self._styleQueued = false
+		if self.Gui and self.Gui.Parent then
+			self:_style()
+		end
+	end)
+end
+
+function Window:SetStyle(name)
+	if not table.find(Lib.Styles, name) then
+		return false
+	end
+	self.Style = name
+	self:_style()
+	X.paintPanels(self)
+	self:_relayout()
+	return true
+end
+
+---------------------------------------------------------------------------
+-- WINDOW EFFECTS: one loop, running only while something needs it
+---------------------------------------------------------------------------
+function Window:_effects()
+	local needed = self.BorderLight or self.Constellation
+	if needed and not self._fxConn then
+		local elapsed = 0
+		self._fxConn = RunService.RenderStepped:Connect(function(dt)
+			if not self.Main.Visible then
+				return
+			end
+			dt = math.min(dt, 0.05)
+			elapsed = elapsed + dt
+			if self.BorderLight and self._light then
+				self._light.Grad.Rotation = (elapsed * 90) % 360
+				if X.gradientMode() ~= "Off" then
+					self._light.Stroke.Color = Color3.new(1, 1, 1)
+					self._light.Grad.Color = X.sequence()
+				else
+					self._light.Stroke.Color = TH().Accent
+					self._light.Grad.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.new(1, 1, 1))
+				end
+			end
+			if self.Constellation and self._stars then
+				self._stars.Step(dt)
+			end
+		end)
+		table.insert(self._conns, self._fxConn)
+	elseif not needed and self._fxConn then
+		self._fxConn:Disconnect()
+		local at = table.find(self._conns, self._fxConn)
+		if at then
+			table.remove(self._conns, at)
+		end
+		self._fxConn = nil
+	end
+end
+
+-- a bright stretch of outline that goes round the window
+function Window:SetBorderLight(on)
+	self.BorderLight = on == true
+	if self.BorderLight and not self._light then
+		local frame = new("Frame", { Name = "BorderLight", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 31, Parent = self.Main })
+		new("UICorner", { CornerRadius = UDim.new(0, self.Style == "Glass" and 14 or 0), Parent = frame })
+		local line = new("UIStroke", { Thickness = 2, Parent = frame })
+		local grad = new("UIGradient", {
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.55, 1),
+				NumberSequenceKeypoint.new(0.8, 0),
+				NumberSequenceKeypoint.new(1, 1),
+			}),
+			Parent = line,
+		})
+		self._light = { Frame = frame, Stroke = line, Grad = grad }
+	end
+	if self._light then
+		self._light.Frame.Visible = self.BorderLight
+	end
+	self:_effects()
+end
+
+-- stacked faint circles make a soft glow; they never block input
+function Window:SetSpotlight(on)
+	self.Spotlight = on == true
+	if self.Spotlight and not self._spot then
+		local glow = new("Frame", {
+			Name = "Spotlight",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(2, 2),
+			BackgroundTransparency = 1,
+			Visible = false,
+			ZIndex = 18,
+			Parent = self._clip,
+		})
+		for i = 1, 6 do
+			local ring = new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromOffset(i * 34, i * 34),
+				BackgroundTransparency = 0.975,
+				BorderSizePixel = 0,
+				ZIndex = 18,
+				Parent = glow,
+			}, { BackgroundColor3 = "Accent" })
+			new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = ring })
+		end
+		self._spot = glow
+		self:_conn(UserInputService.InputChanged, function(input)
+			local kind = input.UserInputType
+			if not self.Spotlight or (kind ~= Enum.UserInputType.MouseMovement and kind ~= Enum.UserInputType.Touch) then
+				return
+			end
+			local at, size = self._clip.AbsolutePosition, self._clip.AbsoluteSize
+			local x, y = input.Position.X - at.X, input.Position.Y - at.Y
+			local zoom = math.max(self.UserScale, 0.1)
+			glow.Visible = x >= 0 and y >= 0 and x <= size.X and y <= size.Y
+			glow.Position = UDim2.fromOffset(x / zoom, y / zoom)
+		end)
+	end
+	if self._spot and not self.Spotlight then
+		self._spot.Visible = false
+	end
+end
+
+-- dots drifting behind the content, linked when close to each other
+function Window:SetConstellation(on)
+	self.Constellation = on == true
+	if self.Constellation and not self._stars then
+		local layer = new("Frame", { Name = "Constellation", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1, Parent = self.Main })
+		local random = Random.new()
+		local dots, lines = {}, {}
+		for i = 1, (TOUCH and 12 or 22) do
+			local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(3, 3), BorderSizePixel = 0, Parent = layer }, { BackgroundColor3 = "Accent" })
+			new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = f })
+			dots[i] = {
+				f = f,
+				x = random:NextNumber(0.02, 0.98),
+				y = random:NextNumber(0.02, 0.98),
+				vx = random:NextNumber(-18, 18),
+				vy = random:NextNumber(-18, 18),
+			}
+		end
+		for i = 1, 40 do
+			lines[i] = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, Visible = false, Parent = layer }, { BackgroundColor3 = "Accent" })
+		end
+		local function step(dt)
+			local size = layer.AbsoluteSize
+			local zoom = math.max(self.UserScale, 0.1)
+			local w, h = size.X / zoom, size.Y / zoom
+			if w <= 0 or h <= 0 then
+				return
+			end
+			for _, d in ipairs(dots) do
+				d.x, d.y = d.x + d.vx * dt / w, d.y + d.vy * dt / h
+				-- bounce before the edge: rotated lines are not clipped
+				if d.x < 0.02 or d.x > 0.98 then
+					d.vx, d.x = -d.vx, math.clamp(d.x, 0.02, 0.98)
+				end
+				if d.y < 0.02 or d.y > 0.98 then
+					d.vy, d.y = -d.vy, math.clamp(d.y, 0.02, 0.98)
+				end
+				d.f.Position = UDim2.fromOffset(d.x * w, d.y * h)
+			end
+			local used, reach = 0, 110
+			for i = 1, #dots do
+				for j = i + 1, #dots do
+					local dx, dy = (dots[j].x - dots[i].x) * w, (dots[j].y - dots[i].y) * h
+					local length = math.sqrt(dx * dx + dy * dy)
+					if length < reach and used < #lines then
+						used = used + 1
+						local line = lines[used]
+						line.Visible = true
+						line.Size = UDim2.fromOffset(length, 1)
+						line.Position = UDim2.fromOffset(dots[i].x * w + dx / 2, dots[i].y * h + dy / 2)
+						line.Rotation = math.deg(math.atan2(dy, dx))
+						line.BackgroundTransparency = 0.3 + 0.7 * (length / reach)
+					end
+				end
+			end
+			for i = used + 1, #lines do
+				lines[i].Visible = false
+			end
+		end
+		self._stars = { Layer = layer, Step = step }
+		step(0)
+	end
+	if self._stars then
+		self._stars.Layer.Visible = self.Constellation
+	end
+	X.paintPanels(self)
+	self:_effects()
+end
+
+-- a ring that leaves the switch when it turns on
+function X.wave(win, from)
+	local clip = win and win._clip
+	if not clip or win.Wave == false or not win.Open then
+		return
+	end
+	local zoom = math.max(win.UserScale, 0.1)
+	local pos, size, origin = from.AbsolutePosition, from.AbsoluteSize, clip.AbsolutePosition
+	local at = Vector2.new(pos.X + size.X / 2 - origin.X, pos.Y + size.Y / 2 - origin.Y)
+	local ring = new("Frame", {
+		Name = "Wave",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(at.X / zoom, at.Y / zoom),
+		Size = UDim2.fromOffset(8, 8),
+		BackgroundTransparency = 1,
+		ZIndex = 20,
+		Parent = clip,
+	})
+	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = ring })
+	local line = new("UIStroke", { Color = TH().Accent, Thickness = 2, Parent = ring })
+	tween(ring, 0.5, { Size = UDim2.fromOffset(120, 120) })
+	tween(line, 0.5, { Transparency = 1 })
+	task.delay(0.55, function()
+		ring:Destroy()
+	end)
+end
+
+---------------------------------------------------------------------------
+-- CROSSHAIR
+---------------------------------------------------------------------------
+Lib.Crosshair = { Enabled = false, Size = 8, Gap = 4, Thickness = 2, Dot = false, Outline = true, Color = Color3.fromRGB(0, 255, 140) }
+
+-- builds a crosshair centred in parent and returns its repaint function
+function X.drawCrosshair(parent, screen)
+	local function piece()
+		local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BorderSizePixel = 0, Parent = parent })
+		return f, new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 1, Parent = f })
+	end
+	local pieces = {}
+	for i = 1, 5 do
+		local f, line = piece()
+		pieces[i] = { f = f, line = line }
+	end
+	local sides = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
+	local function paint()
+		local c = Lib.Crosshair
+		local on = not screen or c.Enabled
+		for i, p in ipairs(pieces) do
+			local f = p.f
+			f.BackgroundColor3 = c.Color
+			p.line.Enabled = c.Outline
+			if i <= 4 then
+				local dx, dy = sides[i][1], sides[i][2]
+				local reach = c.Gap + c.Size / 2
+				f.Visible = on and c.Size > 0
+				f.Position = UDim2.new(0.5, dx * reach, 0.5, dy * reach)
+				f.Size = dx ~= 0 and UDim2.fromOffset(c.Size, c.Thickness) or UDim2.fromOffset(c.Thickness, c.Size)
+			else
+				f.Visible = on and c.Dot
+				f.Position = UDim2.fromScale(0.5, 0.5)
+				f.Size = UDim2.fromOffset(c.Thickness + 1, c.Thickness + 1)
+			end
+		end
+	end
+	paint()
+	return paint
+end
+
+function Lib:SetCrosshair(o)
+	for k, v in pairs(o or {}) do
+		if Lib.Crosshair[k] ~= nil then
+			Lib.Crosshair[k] = v
+		end
+	end
+	if Lib.Crosshair.Enabled and not (X.cross and X.cross.Gui.Parent) then
+		local gui = makeGui("Crosshair", 900, true)
+		X.cross = { Gui = gui, Paint = X.drawCrosshair(gui, true) }
+	end
+	if X.cross then
+		X.cross.Paint()
+	end
+	if X.preview then
+		X.preview()
+	end
+end
+
+function X.packCrosshair()
+	local copy = table.clone(Lib.Crosshair)
+	copy.Color = copy.Color:ToHex()
+	return copy
+end
+
+function X.unpackCrosshair(data)
+	local copy = table.clone(data)
+	local ok, color = pcall(Color3.fromHex, copy.Color)
+	copy.Color = ok and color or nil
+	Lib:SetCrosshair(copy)
+end
+
+---------------------------------------------------------------------------
+-- TARGET CARD: shows what the calling script tells it
+---------------------------------------------------------------------------
+function Lib:TargetHUD()
+	if X.target and X.target.Gui.Parent then
+		return X.target
+	end
+	local gui = makeGui("Target", 800)
+	local card = new("TextButton", {
+		Name = "TargetCard",
+		Text = "",
+		AutoButtonColor = false,
+		Size = UDim2.fromOffset(210, 62),
+		Position = UDim2.new(0.5, 60, 0.6, 0),
+		BorderSizePixel = 0,
+		Visible = false,
+		Parent = gui,
+	}, { BackgroundColor3 = "Background" })
+	corner(card, 8)
+	stroke(card)
+	local face = new("ImageLabel", { Size = UDim2.fromOffset(46, 46), Position = UDim2.fromOffset(8, 8), BorderSizePixel = 0, Parent = card }, { BackgroundColor3 = "SurfaceAlt" })
+	corner(face, 6)
+	local who = label(card, "", { Position = UDim2.fromOffset(62, 6), Size = UDim2.new(1, -70, 0, 18), Font = FONT_BOLD, TextSize = 13, TextTruncate = Enum.TextTruncate.AtEnd })
+	local info = label(card, "", { Position = UDim2.fromOffset(62, 24), Size = UDim2.new(1, -70, 0, 15), TextSize = 11 }, "SubText")
+	local track = new("Frame", { Position = UDim2.fromOffset(62, 45), Size = UDim2.new(1, -72, 0, 8), BorderSizePixel = 0, Parent = card }, { BackgroundColor3 = "SurfaceAlt" })
+	corner(track, 4)
+	local bar = new("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, Parent = track })
+	corner(bar, 4)
+	draggable(card, card)
+
+	local hud = { Gui = gui, Card = card }
+	local shownId = nil
+	-- data = { Name, UserId, Health, MaxHealth, Distance }
+	function hud:Set(data)
+		if not data then
+			return self:Hide()
+		end
+		card.Visible = true
+		who.Text = tostring(data.Name or "?")
+		local max = math.max(tonumber(data.MaxHealth) or 100, 1)
+		local health = math.clamp(tonumber(data.Health) or 0, 0, max)
+		local text = string.format("%d / %d hp", math.floor(health + 0.5), math.floor(max + 0.5))
+		if tonumber(data.Distance) then
+			text = text .. string.format("   %.0f studs", data.Distance)
+		end
+		info.Text = text
+		local part = health / max
+		bar.BackgroundColor3 = TH().Error:Lerp(TH().Success, part)
+		tween(bar, 0.2, { Size = UDim2.fromScale(part, 1) })
+		if data.UserId ~= shownId then
+			shownId = data.UserId
+			face.Image = ""
+			if shownId then
+				local wanted = shownId
+				task.spawn(function()
+					local ok, image = pcall(function()
+						return Players:GetUserThumbnailAsync(wanted, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
+					end)
+					if ok and shownId == wanted then
+						face.Image = image
+					end
+				end)
+			end
+		end
+	end
+	function hud:Hide()
+		card.Visible = false
+	end
+	X.target = hud
+	return hud
 end
 
 -- colored text for any name, label or notification.

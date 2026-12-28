@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-3.7.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.9.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -290,3 +290,23 @@ ZenWare:SetGradientMode("Rainbow")
 ```
 
 Options panels close with their `×` (or the gear), can be dragged by the title, and several can stay open. Graphs show min / avg / max, and the value under the pointer.
+
+## Theme editor, compact mode, tab cascade
+
+- Settings > Theme editor: live colors, then Save theme. Saved themes go to `<ConfigFolder>/themes.json` and load on the next run. Unsaved edits are lost when the theme changes.
+- `Window:SetCompact(true)` or `CreateWindow({ Compact = true })`: tighter spacing.
+- Sections enter one after another on tab change; turn off in Settings > Tab animations.
+
+## Window styles, effects, crosshair, target card
+
+```lua
+ZenWare:CreateWindow({ Style = "Glass", BorderLight = true })  -- Default | Skeet | Rail | Glass
+Window:SetStyle("Rail")
+Window:SetSpotlight(true)
+Window:SetConstellation(true)
+ZenWare:SetCrosshair({ Enabled = true, Size = 8, Gap = 4, Thickness = 2, Dot = true })
+
+local card = ZenWare:TargetHUD()      -- your script feeds it
+card:Set({ Name = plr.DisplayName, UserId = plr.UserId, Health = hum.Health, MaxHealth = hum.MaxHealth, Distance = d })
+card:Hide()
+```
