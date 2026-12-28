@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-3.6.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.7.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -279,3 +279,14 @@ ZenWare:SetSounds({ Click = 0, Open = 0, Close = 0 })  -- FILL: your sound ids
 ```
 
 Do not mix sections and sub-tabs in the same tab. Sounds are silent until ids are set.
+
+## Gradient modes
+
+Settings > Customize > Gradient: `Off`, `Static`, `Moving`, `Rainbow`, with its own two colors and speed.
+
+```lua
+ZenWare:SetGradient(Color3.fromRGB(255, 120, 90), Color3.fromRGB(150, 100, 255), "Moving")
+ZenWare:SetGradientMode("Rainbow")
+```
+
+Options panels close with their `×` (or the gear), can be dragged by the title, and several can stay open. Graphs show min / avg / max, and the value under the pointer.

@@ -34,7 +34,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "3.6.0",
+	Version = "3.7.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -306,6 +306,9 @@ function Lib:SetTheme(name, instant)
 	Lib.AccentOverride = nil
 	buildActive()
 	refresh(instant)
+	if X.animateGradient then
+		X.animateGradient()
+	end
 	return true
 end
 
@@ -681,12 +684,55 @@ local function tinted(inst, prop, token)
 	return inst
 end
 
--- two-color accent: Lib:SetGradient(a, b), or a theme with Gradient = { a, b }
-function X.gradientPair()
-	return Lib.Gradient or Lib.Themes[Lib.CurrentTheme].Gradient
+-- two-color accent with its own colors, apart from the theme.
+-- mode: "Static" | "Moving" (the two colors flow) | "Rainbow" (all hues flow)
+Lib.GradientModes = { "Off", "Static", "Moving", "Rainbow" }
+Lib.GradientSpeed = 0.35
+X.phase = 0
+X.grads = {}
+
+function X.gradientMode()
+	if Lib.GradientMode then
+		return Lib.GradientMode
+	end
+	return Lib.Themes[Lib.CurrentTheme].Gradient and "Static" or "Off"
 end
 
--- a sheet over an accent-colored surface, visible only while a gradient is set
+function X.gradientPair()
+	local mode = X.gradientMode()
+	if mode == "Off" then
+		return nil
+	end
+	return Lib.Gradient or Lib.Themes[Lib.CurrentTheme].Gradient or { TH().Accent, Color3.fromRGB(150, 100, 255) }
+end
+
+-- color at t (0..1) across a surface, at this moment
+function X.gradientAt(t)
+	local mode = X.gradientMode()
+	if mode == "Rainbow" then
+		return Color3.fromHSV((t * 0.7 - X.phase) % 1, 0.75, 1)
+	end
+	local pair = X.gradientPair()
+	if mode == "Moving" then
+		local u = (t - X.phase) % 1
+		return pair[1]:Lerp(pair[2], 1 - math.abs(u * 2 - 1))
+	end
+	return pair[1]:Lerp(pair[2], t)
+end
+
+function X.sequence()
+	if X.gradientMode() == "Static" then
+		local pair = X.gradientPair()
+		return ColorSequence.new(pair[1], pair[2])
+	end
+	local keys = {}
+	for i = 0, 8 do
+		keys[i + 1] = ColorSequenceKeypoint.new(i / 8, X.gradientAt(i / 8))
+	end
+	return ColorSequence.new(keys)
+end
+
+-- a sheet over an accent-colored surface, visible only while a gradient is on
 function X.gradient(parent, radius, wanted)
 	local sheet = new("Frame", {
 		Name = "Gradient",
@@ -702,23 +748,23 @@ function X.gradient(parent, radius, wanted)
 	end
 	local grad = new("UIGradient", { Parent = sheet })
 	local function paint()
-		local pair = X.gradientPair()
-		if pair then
-			grad.Color = ColorSequence.new(pair[1], pair[2])
+		local on = X.gradientMode() ~= "Off"
+		if on then
+			grad.Color = X.sequence()
 		end
-		sheet.Visible = pair ~= nil and (not wanted or wanted())
+		sheet.Visible = on and (not wanted or wanted())
 	end
+	table.insert(X.grads, { Sheet = sheet, Grad = grad })
 	hook(sheet, paint)
 	return paint
 end
 
 local function paintBar(bar)
 	local t = TH()
-	local pair = X.gradientPair()
-	if pair and not Lib.Rainbow and not bar.Token then
+	if X.gradientMode() ~= "Off" and not Lib.Rainbow and not bar.Token then
 		bar.Frame.BackgroundColor3 = Color3.new(1, 1, 1)
 		bar.Grad.Enabled = true
-		bar.Grad.Color = ColorSequence.new(pair[1], pair[2])
+		bar.Grad.Color = X.sequence()
 	elseif Lib.Rainbow then
 		bar.Frame.BackgroundColor3 = Color3.new(1, 1, 1)
 		bar.Grad.Enabled = true
@@ -4049,13 +4095,61 @@ function Container:AddGraph(o)
 	local rangeHi = label(canvas, "", { Size = UDim2.fromOffset(60, 12), Position = UDim2.fromOffset(4, 2), TextSize = 9, Font = FONT }, "SubText")
 	local rangeLo = label(canvas, "", { Size = UDim2.fromOffset(60, 12), Position = UDim2.new(0, 4, 1, -14), TextSize = 9, Font = FONT }, "SubText")
 
-	local data, items = {}, {}
+	local stats = label(canvas, "", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -4, 0, 2),
+		Size = UDim2.new(1, -74, 0, 12),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextSize = 9,
+		ZIndex = 4,
+	}, "SubText")
+	-- newest value: a dot with a soft halo
+	local halo = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(12, 12), BackgroundTransparency = 0.7, BorderSizePixel = 0, Visible = false, ZIndex = 3, Parent = canvas })
+	local dot = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(6, 6), BorderSizePixel = 0, Visible = false, ZIndex = 4, Parent = canvas })
+	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = halo })
+	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = dot })
+	-- hover or touch: a guide line with the value under the pointer
+	local guide = new("Frame", { Size = UDim2.new(0, 1, 1, 0), BorderSizePixel = 0, BackgroundTransparency = 0.3, Visible = false, ZIndex = 3, Parent = canvas }, { BackgroundColor3 = "Text" })
+	local readout = label(canvas, "", { Size = UDim2.fromOffset(64, 14), TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, TextStrokeTransparency = 0.3, Visible = false, ZIndex = 5 })
+
+	local data, items, fills = {}, {}, {}
+	local pointer = nil
+
+	local function colorAt(t)
+		if o.Color then
+			return o.Color
+		end
+		if X.gradientMode() ~= "Off" then
+			return X.gradientAt(t)
+		end
+		return TH().Accent
+	end
+
+	-- the shaded area under the line: one fading column per segment
+	local function fill(i)
+		local f = fills[i]
+		if not f then
+			f = new("Frame", { BorderSizePixel = 0, ZIndex = 1, Parent = canvas })
+			new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(0.65, 1), Parent = f })
+			fills[i] = f
+		end
+		return f
+	end
+
+	local function hideExtras()
+		for _, f in ipairs(fills) do
+			f.Visible = false
+		end
+		halo.Visible, dot.Visible, guide.Visible, readout.Visible = false, false, false, false
+		stats.Text = ""
+	end
 	local function item(i)
 		local it = items[i]
 		if not it then
 			it = new("Frame", {
 				BorderSizePixel = 0,
 				AnchorPoint = (kind == "Bar") and Vector2.new(0, 1) or Vector2.new(0.5, 0.5),
+				ZIndex = 2,
 				Parent = canvas,
 			})
 			if o.Color then
@@ -4065,6 +4159,9 @@ function Container:AddGraph(o)
 			end
 			if kind == "Bar" then
 				it.BackgroundTransparency = 0.15
+				corner(it, 2)
+			else
+				new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = it })
 			end
 			items[i] = it
 		end
@@ -4100,6 +4197,11 @@ function Container:AddGraph(o)
 			return hgt - math.clamp((x - lo) / (hi - lo), 0, 1) * hgt
 		end
 		local offset = maxPts - n
+		local sum, low, high = 0, math.huge, -math.huge
+		for _, v in ipairs(data) do
+			sum, low, high = sum + v, math.min(low, v), math.max(high, v)
+		end
+		stats.Text = string.format("min %.0f   avg %.0f   max %.0f", low, sum / n, high)
 		if kind == "Bar" then
 			local slot = w / maxPts
 			local bw = math.max(1, slot - 1)
@@ -4108,6 +4210,7 @@ function Container:AddGraph(o)
 				local top = yOf(data[i])
 				it.Visible = true
 				it.Size = UDim2.fromOffset(bw, hgt - top)
+				it.BackgroundColor3 = colorAt(i / n)
 				it.Position = UDim2.fromOffset((offset + i - 1) * slot, hgt)
 			end
 			for i = n + 1, #items do
@@ -4124,13 +4227,53 @@ function Container:AddGraph(o)
 				it.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy) + 1, 2)
 				it.Position = UDim2.fromOffset((x1 + x2) / 2, (y1 + y2) / 2)
 				it.Rotation = math.deg(math.atan2(dy, dx))
+				it.BackgroundColor3 = colorAt(i / n)
+				local f = fill(i)
+				f.Visible = true
+				f.BackgroundColor3 = it.BackgroundColor3
+				f.Position = UDim2.fromOffset(x1, (y1 + y2) / 2)
+				f.Size = UDim2.fromOffset(math.max(dx, 1), hgt - (y1 + y2) / 2)
 			end
+			for i = math.max(n, 1), #fills do
+				fills[i].Visible = false
+			end
+			local last = UDim2.fromOffset((offset + n - 1) * step - 2, yOf(data[n]))
+			dot.Position, halo.Position = last, last
+			dot.BackgroundColor3, halo.BackgroundColor3 = colorAt(1), colorAt(1)
+			dot.Visible, halo.Visible = true, true
 			for i = math.max(n, 1), #items do
 				items[i].Visible = false
 			end
 		end
+		if pointer then
+			local slot = (kind == "Bar") and (w / maxPts) or (w / (maxPts - 1))
+			local i = math.clamp(math.floor(pointer / slot - offset) + 1, 1, n)
+			local x = (offset + i - 1) * slot + ((kind == "Bar") and slot / 2 or 0)
+			guide.Position = UDim2.fromOffset(x, 0)
+			readout.Position = UDim2.fromOffset(math.clamp(x - 32, 0, math.max(w - 64, 0)), hgt / 2 - 7)
+			readout.Text = string.format("%.1f", data[i]) .. suffix
+			guide.Visible, readout.Visible = true, true
+		else
+			guide.Visible, readout.Visible = false, false
+		end
 	end
 	canvas:GetPropertyChangedSignal("AbsoluteSize"):Connect(render)
+	local function point(input)
+		local kindOf = input.UserInputType
+		if kindOf == Enum.UserInputType.MouseMovement or kindOf == Enum.UserInputType.Touch then
+			pointer = input.Position.X - canvas.AbsolutePosition.X
+			render()
+		end
+	end
+	canvas.InputBegan:Connect(point)
+	canvas.InputChanged:Connect(point)
+	canvas.InputEnded:Connect(function(input)
+		local kindOf = input.UserInputType
+		if kindOf == Enum.UserInputType.MouseMovement or kindOf == Enum.UserInputType.Touch then
+			pointer = nil
+			render()
+		end
+	end)
 
 	local obj = {}
 	function obj:Push(x)
@@ -4152,6 +4295,7 @@ function Container:AddGraph(o)
 		for _, it in ipairs(items) do
 			it.Visible = false
 		end
+		hideExtras()
 		if #data > 0 then
 			valLbl.Text = string.format("%.1f", data[#data]) .. suffix
 		end
@@ -4162,6 +4306,7 @@ function Container:AddGraph(o)
 		for _, it in ipairs(items) do
 			it.Visible = false
 		end
+		hideExtras()
 		valLbl.Text = "--"
 	end
 	return obj
@@ -5448,6 +5593,8 @@ function Window:SaveConfig(name)
 		blur = self.BlurEnabled == true,
 		sounds = Lib.SoundsEnabled ~= false,
 		gradient = Lib.Gradient and { Lib.Gradient[1]:ToHex(), Lib.Gradient[2]:ToHex() } or false,
+		gradientMode = Lib.GradientMode or false,
+		gradientSpeed = Lib.GradientSpeed,
 		size = self.BaseSize and { x = self.BaseSize.X, y = self.BaseSize.Y } or false,
 	} }
 	for _, opt in ipairs(self._options) do
@@ -5589,10 +5736,12 @@ function Window:LoadConfig(name)
 		if type(ui.sounds) == "boolean" then
 			Lib.SoundsEnabled = ui.sounds
 		end
+		Lib.GradientSpeed = tonumber(ui.gradientSpeed) or Lib.GradientSpeed
 		if type(ui.gradient) == "table" then
-			Lib:SetGradient(Color3.fromHex(ui.gradient[1]), Color3.fromHex(ui.gradient[2]))
-		elseif ui.gradient == false then
-			Lib:SetGradient(nil)
+			Lib.Gradient = { Color3.fromHex(ui.gradient[1]), Color3.fromHex(ui.gradient[2]) }
+			Lib:SetGradientMode(ui.gradientMode or "Static")
+		elseif ui.gradientMode then
+			Lib:SetGradientMode(ui.gradientMode)
 		end
 		if type(ui.size) == "table" then
 			self:SetSize(ui.size.x, ui.size.y)
@@ -6015,30 +6164,49 @@ function Window:AddSettingsTab()
 			Lib.SoundsEnabled = v
 		end,
 	})
-	local second = X.gradientPair()
-	local gradient = custom:AddToggle({
+	local function pair()
+		return Lib.Gradient or X.gradientPair() or { Lib:GetAccent(), Color3.fromRGB(150, 100, 255) }
+	end
+	local gradientMode = custom:AddDropdown({
 		NoSave = true,
-		HUD = false,
-		Name = "Gradient accent",
-		Default = Lib.Gradient ~= nil,
+		Name = "Gradient",
+		Options = Lib.GradientModes,
+		Default = X.gradientMode(),
 		Callback = function(v)
-			if v then
-				local c = Lib:GetAccent()
-				Lib:SetGradient(c, second and second[2] or Color3.fromRGB(150, 100, 255))
-			else
-				Lib:SetGradient(nil)
-			end
+			Lib.Gradient = pair()
+			Lib:SetGradientMode(v)
 		end,
 	})
-	local gradientEnd = gradient:AddOptions():AddColorPicker({
+	local gradientStart, gradientEnd
+	gradientStart = custom:AddColorPicker({
 		NoSave = true,
-		Name = "Second color",
-		Default = second and second[2] or Color3.fromRGB(150, 100, 255),
+		Name = "Gradient color 1",
+		Default = pair()[1],
 		Callback = function(c)
-			second = { Lib:GetAccent(), c }
-			if gradient:Get() then
-				Lib:SetGradient(Lib:GetAccent(), c)
-			end
+			local mode = X.gradientMode()
+			Lib:SetGradient(c, pair()[2], (mode == "Off" or mode == "Rainbow") and "Static" or mode)
+			gradientMode:Set(X.gradientMode(), true)
+		end,
+	})
+	gradientEnd = custom:AddColorPicker({
+		NoSave = true,
+		Name = "Gradient color 2",
+		Default = pair()[2],
+		Callback = function(c)
+			local mode = X.gradientMode()
+			Lib:SetGradient(pair()[1], c, (mode == "Off" or mode == "Rainbow") and "Static" or mode)
+			gradientMode:Set(X.gradientMode(), true)
+		end,
+	})
+	local gradientSpeed = custom:AddSlider({
+		NoSave = true,
+		Name = "Gradient speed",
+		Min = 0.05,
+		Max = 1.5,
+		Increment = 0.05,
+		Default = Lib.GradientSpeed,
+		Callback = function(v)
+			Lib.GradientSpeed = v
 		end,
 	})
 
@@ -6047,8 +6215,10 @@ function Window:AddSettingsTab()
 		island:Set(Lib.IslandEnabled == true, true)
 		glass:Set(self.BlurEnabled == true, true)
 		sounds:Set(Lib.SoundsEnabled ~= false, true)
-		gradient:Set(Lib.Gradient ~= nil, true)
+		gradientMode:Set(X.gradientMode(), true)
+		gradientSpeed:Set(Lib.GradientSpeed, true)
 		if Lib.Gradient then
+			gradientStart:Set(Lib.Gradient[1], true)
 			gradientEnd:Set(Lib.Gradient[2], true)
 		end
 		themeList:Set(Lib.CurrentTheme, true)
@@ -6505,7 +6675,6 @@ function Lib:CreateWindow(o)
 		if win._grip then
 			win._grip.Visible = not bottom and not minimized
 		end
-		win:ClosePopup()
 		if win.CurrentTab then
 			showHeading(win.CurrentTab, false)
 		end
@@ -6815,29 +6984,21 @@ end
 ---------------------------------------------------------------------------
 -- OPTIONS PANEL (the gear beside a toggle)
 ---------------------------------------------------------------------------
+-- hides every open options panel (menu closed, tab changed)
 function Window:ClosePopup()
-	local open = self._popup
-	if open then
-		self._popup = nil
-		open.Catcher.Visible = false
-		open.Card.Visible = false
+	for handle in pairs(self._popups or {}) do
+		handle.Card.Visible = false
 	end
+	self._popups = {}
 end
 
 function X.options(container, row, name)
 	local win, tab = container.Window, container.Tab
-	local catcher = new("TextButton", {
-		Name = "PopupCatcher",
+	-- a button, so clicks on it do not reach what is behind
+	local card = new("TextButton", {
+		Name = "Popup",
 		Text = "",
 		AutoButtonColor = false,
-		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1, 1),
-		Visible = false,
-		ZIndex = 50,
-		Parent = win.Gui,
-	})
-	local card = new("Frame", {
-		Name = "Popup",
 		Size = UDim2.fromOffset(250, 120),
 		BorderSizePixel = 0,
 		Active = true,
@@ -6848,13 +7009,34 @@ function X.options(container, row, name)
 	corner(card, 8)
 	stroke(card, "Accent")
 	local scale = new("UIScale", { Parent = card })
-	label(card, name, {
+	local header = new("Frame", {
+		Name = "Header",
+		Size = UDim2.new(1, 0, 0, 32),
+		BackgroundTransparency = 1,
+		Active = true,
+		Parent = card,
+	})
+	label(header, name, {
 		Position = UDim2.fromOffset(12, 6),
-		Size = UDim2.new(1, -24, 0, 22),
+		Size = UDim2.new(1, -46, 0, 22),
 		Font = FONT_BOLD,
 		TextSize = 14,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
+	local close = new("TextButton", {
+		Name = "Close",
+		Text = "×",
+		Font = FONT,
+		TextSize = 20,
+		AutoButtonColor = false,
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -4, 0.5, 1),
+		Size = UDim2.fromOffset(TOUCH and 30 or 22, TOUCH and 30 or 22),
+		Parent = header,
+	}, { TextColor3 = "SubText" })
+	local placed = false
+	local moved = draggable(card, header)
 	local scroll = new("ScrollingFrame", {
 		Position = UDim2.fromOffset(0, 32),
 		Size = UDim2.new(1, 0, 1, -36),
@@ -6887,6 +7069,11 @@ function X.options(container, row, name)
 		local content = layout.AbsoluteContentSize.Y / zoom
 		local height = math.clamp(content + 44, 80, math.min(360, (screen.Y - 16) / zoom))
 		card.Size = UDim2.fromOffset(250, height)
+		if placed or moved() then
+			placed = true -- the user chose a spot: keep it
+			clampToScreen(card)
+			return
+		end
 		local main = win.Main
 		local at, size = main.AbsolutePosition - win.Gui.AbsolutePosition, main.AbsoluteSize
 		local w, h = 250 * zoom, height * zoom
@@ -6898,39 +7085,64 @@ function X.options(container, row, name)
 			x = (screen.X - w) / 2 -- no room beside the menu
 		end
 		local y = math.clamp(row.AbsolutePosition.Y - win.Gui.AbsolutePosition.Y - 30, 8, math.max(screen.Y - h - 8, 8))
+		-- below the panels already open, so they do not stack on each other
+		for other in pairs(win._popups or {}) do
+			local c = other.Card
+			if c ~= card and math.abs(c.Position.X.Offset - x) < w and y < c.Position.Y.Offset + c.AbsoluteSize.Y + 6
+				and y + h > c.Position.Y.Offset then
+				y = math.min(c.Position.Y.Offset + c.AbsoluteSize.Y + 6, math.max(screen.Y - h - 8, 8))
+			end
+		end
 		card.Position = UDim2.fromOffset(x, y)
 	end
 
-	local handle = { Catcher = catcher, Card = card }
+	local handle = { Card = card }
+	local function isOpen()
+		return win._popups ~= nil and win._popups[handle] == true
+	end
+	local function front()
+		win._popupZ = (win._popupZ or 51) + 1
+		card.ZIndex = win._popupZ
+	end
 	function panel:Open()
-		if win._popup == handle then
+		if isOpen() then
+			front()
 			return
 		end
-		win:ClosePopup()
-		win._popup = handle
-		catcher.Visible = true
+		win._popups = win._popups or {}
 		card.Visible = true
+		front()
 		fit()
+		win._popups[handle] = true
 		task.delay(0.05, function()
-			if win._popup == handle then
+			if isOpen() then
 				fit()
 			end
 		end)
 	end
 	function panel:Close()
-		if win._popup == handle then
-			win:ClosePopup()
+		card.Visible = false
+		if win._popups then
+			win._popups[handle] = nil
 		end
 	end
 	function panel:Toggle()
-		if win._popup == handle then
-			win:ClosePopup()
+		if isOpen() then
+			panel:Close()
 		else
 			panel:Open()
 		end
 	end
-	catcher.Activated:Connect(function()
-		win:ClosePopup()
+	function panel:IsOpen()
+		return isOpen()
+	end
+	close.Activated:Connect(function()
+		panel:Close()
+	end)
+	header.InputBegan:Connect(function(input)
+		if isDown(input) then
+			front()
+		end
 	end)
 
 	panel.Anchor = {
@@ -7163,12 +7375,78 @@ function X.removeExtras()
 		end
 	end
 	X.soundCache = nil
-	Lib.Gradient = nil
+	Lib.Gradient, Lib.GradientMode = nil, nil
+	if X.gradientConn then
+		X.gradientConn:Disconnect()
+		X.gradientConn = nil
+	end
+	X.grads = {}
 end
 
-function Lib:SetGradient(from, to)
-	Lib.Gradient = (from and to) and { from, to } or nil
+-- moving modes repaint at 30 Hz, and only while one of them is selected
+function X.animateGradient()
+	local mode = X.gradientMode()
+	local moving = mode == "Moving" or mode == "Rainbow"
+	if not moving then
+		if X.gradientConn then
+			X.gradientConn:Disconnect()
+			X.gradientConn = nil
+		end
+		return
+	end
+	if X.gradientConn then
+		return
+	end
+	local acc = 0
+	X.gradientConn = RunService.RenderStepped:Connect(function(dt)
+		acc = acc + dt
+		if acc < 1 / 30 then
+			return
+		end
+		X.phase = (X.phase + math.min(acc, 0.1) * Lib.GradientSpeed) % 1
+		acc = 0
+		local seq = X.sequence()
+		for i = #X.grads, 1, -1 do
+			local g = X.grads[i]
+			if not g.Sheet.Parent then
+				table.remove(X.grads, i)
+			elseif g.Sheet.Visible then
+				g.Grad.Color = seq
+			end
+		end
+		if not Lib.Rainbow then
+			for _, bar in ipairs(bars) do
+				if not bar.Token then
+					bar.Grad.Color = seq
+				end
+			end
+		end
+	end)
+end
+
+local function applyGradient()
 	refresh(true)
+	X.animateGradient()
+end
+
+-- SetGradient(a, b [, mode]); SetGradient(nil) turns it off
+function Lib:SetGradient(from, to, mode)
+	if from and to then
+		Lib.Gradient = { from, to }
+		Lib.GradientMode = mode or "Static"
+	else
+		Lib.GradientMode = "Off"
+	end
+	applyGradient()
+end
+
+function Lib:SetGradientMode(mode)
+	if not table.find(Lib.GradientModes, mode) then
+		return false
+	end
+	Lib.GradientMode = mode
+	applyGradient()
+	return true
 end
 
 -- colored text for any name, label or notification.
