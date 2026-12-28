@@ -56,6 +56,15 @@ Controls:AddButton({
 		ZenWare:Notify({ Title = "Hello", Content = "Button clicked successfully.", Type = "Info", Duration = 4 })
 	end,
 })
+local Aim = Controls:AddToggle({ Name = "Aim assist" })
+local AimOptions = Aim:AddOptions() -- opens from the gear
+AimOptions:AddSlider({ Name = "FOV", Min = 10, Max = 300, Default = 90 })
+AimOptions:AddSlider({ Name = "Smoothing", Min = 1, Max = 20, Default = 6 })
+
+local Pages = Window:AddTab("Pages", "package")
+Pages:AddSubTab("Players"):AddSection("ESP"):AddToggle({ Name = "Box" })
+Pages:AddSubTab("World"):AddSection("World"):AddToggle({ Name = "Fullbright" })
+
 Controls:AddToggle({
 	Name = "Enable feature",
 	Icon = "rocket", -- shown on the HUD and on its floating button

@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-3.5.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.6.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -259,3 +259,23 @@ Raw Roblox rich text works too (`<b>`, `<i>`, `<u>`, `<s>`, `<font>`). Tags are 
 ```lua
 ZenWare:RegisterTheme("MyTheme", { Accent = Color3.fromRGB(0, 200, 160), Logo = "123456" })
 ```
+
+## Options panel, sub-tabs and window extras
+
+```lua
+local aim = Section:AddToggle({ Name = "Aimbot" })
+local opt = aim:AddOptions()          -- gear beside the switch
+opt:AddSlider({ Name = "FOV", Min = 10, Max = 300, Default = 90 })
+
+local players = Visuals:AddSubTab("Players")
+local world = Visuals:AddSubTab("World")
+players:AddSection("ESP"):AddToggle({ Name = "Box" })
+
+Window:SetBlur(true)                  -- frosted glass (off by default)
+Window:SetSize(820, 620)              -- or drag the lower right corner (PC)
+ZenWare:SetGradient(Color3.fromRGB(255, 120, 90), Color3.fromRGB(150, 100, 255))
+ZenWare:Island("Config loaded")       -- CreateWindow({ Island = false }) removes the pill
+ZenWare:SetSounds({ Click = 0, Open = 0, Close = 0 })  -- FILL: your sound ids
+```
+
+Do not mix sections and sub-tabs in the same tab. Sounds are silent until ids are set.

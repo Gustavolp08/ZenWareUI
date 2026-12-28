@@ -34,7 +34,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "3.5.0",
+	Version = "3.6.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -681,9 +681,45 @@ local function tinted(inst, prop, token)
 	return inst
 end
 
+-- two-color accent: Lib:SetGradient(a, b), or a theme with Gradient = { a, b }
+function X.gradientPair()
+	return Lib.Gradient or Lib.Themes[Lib.CurrentTheme].Gradient
+end
+
+-- a sheet over an accent-colored surface, visible only while a gradient is set
+function X.gradient(parent, radius, wanted)
+	local sheet = new("Frame", {
+		Name = "Gradient",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 1,
+		Parent = parent,
+	})
+	if radius then
+		new("UICorner", { CornerRadius = radius, Parent = sheet })
+	end
+	local grad = new("UIGradient", { Parent = sheet })
+	local function paint()
+		local pair = X.gradientPair()
+		if pair then
+			grad.Color = ColorSequence.new(pair[1], pair[2])
+		end
+		sheet.Visible = pair ~= nil and (not wanted or wanted())
+	end
+	hook(sheet, paint)
+	return paint
+end
+
 local function paintBar(bar)
 	local t = TH()
-	if Lib.Rainbow then
+	local pair = X.gradientPair()
+	if pair and not Lib.Rainbow and not bar.Token then
+		bar.Frame.BackgroundColor3 = Color3.new(1, 1, 1)
+		bar.Grad.Enabled = true
+		bar.Grad.Color = ColorSequence.new(pair[1], pair[2])
+	elseif Lib.Rainbow then
 		bar.Frame.BackgroundColor3 = Color3.new(1, 1, 1)
 		bar.Grad.Enabled = true
 		bar.Grad.Color = rainbowSequence(hue)
@@ -1879,15 +1915,29 @@ end
 local function pageOf(self)
 	local tab = self.Tab
 	return function()
-		return tab and tab.Frame
+		return tab and (tab.Scroll or tab.Frame)
 	end
 end
 
 -- remembers an element so the search box can find it
 local function register(self, frame, name)
 	local tab = self.Tab
+	local anchor = self.Anchor
+	if anchor then
+		-- a control inside an options panel: the result points at its feature
+		table.insert(anchor.Items, {
+			Frame = anchor.Row,
+			Name = string.lower(plain(name)),
+			Label = anchor.Name .. "  >  " .. tostring(name or ""),
+			Group = anchor.Group,
+			Sub = anchor.Sub,
+			Open = anchor.Open,
+			Nested = true,
+		})
+		return
+	end
 	if tab and tab._items then
-		table.insert(tab._items, { Frame = frame, Name = string.lower(plain(name)), Label = tostring(name or ""), Group = self.Group })
+		table.insert(tab._items, { Frame = frame, Name = string.lower(plain(name)), Label = tostring(name or ""), Group = self.Group, Sub = tab.Owner and tab or nil })
 	end
 end
 
@@ -2911,6 +2961,9 @@ function X.paintPanels(win)
 	elseif win._brandArt then
 		seeThrough = math.max(seeThrough, 0.3) -- the theme logo shows through
 	end
+	if win.BlurEnabled then
+		seeThrough = math.max(seeThrough, 0.3) -- frosted glass
+	end
 	for i = #win._panels, 1, -1 do
 		local panel = win._panels[i]
 		panel.BackgroundTransparency = seeThrough
@@ -3196,7 +3249,11 @@ function Container:AddToggle(o)
 			Parent = mark,
 		})
 		new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = knob })
+		knob.ZIndex = 2
 	end
+	local paintGradient = X.gradient(mark, box and UDim.new(0, 3) or UDim.new(1, 0), function()
+		return state
+	end)
 	local txt = label(r, o.Name or "Toggle", {
 		Size = box and UDim2.new(1, -(side + 10), 1, 0) or UDim2.new(1, -(trackW + 10), 1, 0),
 		Position = UDim2.fromOffset(box and (side + 10) or 0, 0),
@@ -3205,6 +3262,7 @@ function Container:AddToggle(o)
 	}, false)
 
 	local function render(animate)
+		paintGradient()
 		local t = TH()
 		local on = box and t.Accent or t.AccentDark
 		apply(mark, animate, { BackgroundColor3 = state and on or t.SurfaceAlt })
@@ -3231,11 +3289,46 @@ function Container:AddToggle(o)
 		end
 		X.drawHud()
 		if not silent then
+			Lib:PlaySound("Click")
+			if o.HUD ~= false then
+				Lib:Island((o.Name or "Toggle") .. (state and "  ON" or "  OFF"))
+			end
 			safe(o.Callback, state)
 		end
 	end
 	function obj:Get()
 		return state
+	end
+	-- a gear beside the switch; the controls added to it open in a floating panel
+	local options
+	local container = self
+	function obj:AddOptions()
+		if not options then
+			local size = TOUCH and 26 or 16
+			local right = box and 0 or (trackW + 8)
+			local gear = new("TextButton", {
+				Name = "Gear",
+				Text = "",
+				AutoButtonColor = false,
+				BackgroundTransparency = 1,
+				AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.new(1, -right, 0.5, 0),
+				Size = UDim2.fromOffset(size, size),
+				Parent = r,
+			})
+			local icon = iconImage(gear, "settings", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromOffset(size - 4, size - 4),
+			})
+			bind(icon, "ImageColor3", "SubText")
+			txt.Size = UDim2.new(1, -(right + size + 8 + (box and side + 6 or 0)), 1, 0)
+			options = X.options(container, r, o.Name or "Toggle")
+			gear.Activated:Connect(function()
+				options:Toggle(gear)
+			end)
+		end
+		return options
 	end
 	local held = X.tip(r, o.Tooltip)
 	r.Activated:Connect(function()
@@ -3304,6 +3397,7 @@ function Container:AddSlider(o)
 		Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 150)),
 		Parent = fill,
 	})
+	X.gradient(fill)
 	local val = label(bar, "", {
 		Size = UDim2.fromScale(1, 1),
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -4591,6 +4685,7 @@ end
 
 function Window:SelectTab(tab, instant)
 	X.hideTip()
+	self:ClosePopup()
 	if not instant and self.Search and self.Search.Text ~= "" then
 		self.Search.Text = ""
 		self:_closeResults()
@@ -4674,6 +4769,9 @@ function Window:Filter(text)
 	for _, tab in ipairs(self.Tabs) do
 		local groups = {}
 		for _, item in ipairs(tab._items) do
+			if item.Nested then
+				continue
+			end
 			local group = item.Group
 			local hit = text == ""
 				or string.find(item.Name, text, 1, true) ~= nil
@@ -4735,6 +4833,9 @@ function Window:JumpTo(hit)
 	self.Search.Text = ""
 	self:_closeResults()
 	self:SelectTab(hit.Tab)
+	if hit.Item.Sub then
+		hit.Item.Sub:Select()
+	end
 	local frame, page = hit.Item.Frame, hit.Tab.Frame
 	-- a moment for the page to be laid out before measuring
 	task.delay(0.08, function()
@@ -4743,6 +4844,9 @@ function Window:JumpTo(hit)
 		end
 		local y = frame.AbsolutePosition.Y - page.AbsolutePosition.Y + page.CanvasPosition.Y
 		tween(page, 0.3, { CanvasPosition = Vector2.new(0, math.max(y - 24, 0)) })
+		if hit.Item.Open then
+			task.delay(0.32, hit.Item.Open)
+		end
 		if frame:FindFirstChildOfClass("UIListLayout") then
 			return
 		end
@@ -5107,6 +5211,9 @@ function Window:Toggle(state)
 	end
 	self.Open = state
 	X.hideTip()
+	self:ClosePopup()
+	self:_applyBlur()
+	Lib:PlaySound(state and "Open" or "Close")
 	self:CloseDialog()
 	if self._onToggle then
 		self._onToggle(state)
@@ -5173,6 +5280,9 @@ end
 
 function Window:Destroy()
 	X.hideTip()
+	self:ClosePopup()
+	self.BlurEnabled = false
+	self:_applyBlur()
 	self:SetCursor(false)
 	self:CloseDialog()
 	-- held and toggled binds are released so no feature stays stuck on
@@ -5334,6 +5444,11 @@ function Window:SaveConfig(name)
 		pins = X.pins,
 		look = self.Look,
 		cursor = self.CursorEnabled,
+		island = Lib.IslandEnabled == true,
+		blur = self.BlurEnabled == true,
+		sounds = Lib.SoundsEnabled ~= false,
+		gradient = Lib.Gradient and { Lib.Gradient[1]:ToHex(), Lib.Gradient[2]:ToHex() } or false,
+		size = self.BaseSize and { x = self.BaseSize.X, y = self.BaseSize.Y } or false,
 	} }
 	for _, opt in ipairs(self._options) do
 		data.options[opt.Key] = X.encode(opt.Kind, opt.Obj)
@@ -5464,6 +5579,25 @@ function Window:LoadConfig(name)
 	if type(ui.hud) == "boolean" then
 		timed("HUD", Lib.SetHUD, Lib, ui.hud)
 	end
+	timed("window extras", function()
+		if type(ui.island) == "boolean" then
+			Lib:SetIsland(ui.island)
+		end
+		if type(ui.blur) == "boolean" then
+			self:SetBlur(ui.blur)
+		end
+		if type(ui.sounds) == "boolean" then
+			Lib.SoundsEnabled = ui.sounds
+		end
+		if type(ui.gradient) == "table" then
+			Lib:SetGradient(Color3.fromHex(ui.gradient[1]), Color3.fromHex(ui.gradient[2]))
+		elseif ui.gradient == false then
+			Lib:SetGradient(nil)
+		end
+		if type(ui.size) == "table" then
+			self:SetSize(ui.size.x, ui.size.y)
+		end
+	end)
 	-- one broken entry must not stop the others
 	local applied = 0
 	for _, opt in ipairs(self._options) do
@@ -5852,8 +5986,71 @@ function Window:AddSettingsTab()
 			end,
 		})
 	end
+	local island = ui:AddToggle({
+		NoSave = true,
+		HUD = false,
+		Name = "Status island",
+		Tooltip = "The pill at the top of the screen.",
+		Default = Lib.IslandEnabled == true,
+		Callback = function(v)
+			Lib:SetIsland(v)
+		end,
+	})
+	local glass = ui:AddToggle({
+		NoSave = true,
+		HUD = false,
+		Name = "Frosted glass",
+		Tooltip = "Blurs the game while the menu is open. Costs some FPS.",
+		Default = self.BlurEnabled == true,
+		Callback = function(v)
+			self:SetBlur(v)
+		end,
+	})
+	local sounds = ui:AddToggle({
+		NoSave = true,
+		HUD = false,
+		Name = "Interface sounds",
+		Default = Lib.SoundsEnabled ~= false,
+		Callback = function(v)
+			Lib.SoundsEnabled = v
+		end,
+	})
+	local second = X.gradientPair()
+	local gradient = custom:AddToggle({
+		NoSave = true,
+		HUD = false,
+		Name = "Gradient accent",
+		Default = Lib.Gradient ~= nil,
+		Callback = function(v)
+			if v then
+				local c = Lib:GetAccent()
+				Lib:SetGradient(c, second and second[2] or Color3.fromRGB(150, 100, 255))
+			else
+				Lib:SetGradient(nil)
+			end
+		end,
+	})
+	local gradientEnd = gradient:AddOptions():AddColorPicker({
+		NoSave = true,
+		Name = "Second color",
+		Default = second and second[2] or Color3.fromRGB(150, 100, 255),
+		Callback = function(c)
+			second = { Lib:GetAccent(), c }
+			if gradient:Get() then
+				Lib:SetGradient(Lib:GetAccent(), c)
+			end
+		end,
+	})
+
 	-- shows the values a loaded config applied, without firing callbacks again
 	self._syncSettings = function()
+		island:Set(Lib.IslandEnabled == true, true)
+		glass:Set(self.BlurEnabled == true, true)
+		sounds:Set(Lib.SoundsEnabled ~= false, true)
+		gradient:Set(Lib.Gradient ~= nil, true)
+		if Lib.Gradient then
+			gradientEnd:Set(Lib.Gradient[2], true)
+		end
 		themeList:Set(Lib.CurrentTheme, true)
 		accentPicker:Set(Lib:GetAccent(), true)
 		rainbow:Set(Lib.Rainbow, true)
@@ -6305,6 +6502,10 @@ function Lib:CreateWindow(o)
 			head.Visible = not bottom
 		end
 		win._bottom = bottom
+		if win._grip then
+			win._grip.Visible = not bottom and not minimized
+		end
+		win:ClosePopup()
 		if win.CurrentTab then
 			showHeading(win.CurrentTab, false)
 		end
@@ -6357,7 +6558,14 @@ function Lib:CreateWindow(o)
 
 		-- groupbox columns: side by side only when there is room
 		local two = contentW >= 420
+		local pages = {}
 		for _, t in ipairs(win.Tabs) do
+			table.insert(pages, t)
+			for _, sub in ipairs(t._subs or {}) do
+				table.insert(pages, sub)
+			end
+		end
+		for _, t in ipairs(pages) do
 			local cols = t._columns
 			if cols then
 				cols.Layout.FillDirection = two and Enum.FillDirection.Horizontal or Enum.FillDirection.Vertical
@@ -6374,10 +6582,63 @@ function Lib:CreateWindow(o)
 	win._onTab = function(tab)
 		showHeading(tab, true)
 	end
+
+	function win:SetSize(width, height)
+		W = math.floor(math.clamp(tonumber(width) or W, 460, 1100))
+		H = math.floor(math.clamp(tonumber(height) or H, 340, 800))
+		self.BaseSize = Vector2.new(W, H)
+		self:_relayout()
+	end
+	win.BaseSize = Vector2.new(W, H)
+
+	-- drag the lower right corner; the upper left one stays where it is
+	local grip = new("TextButton", {
+		Name = "Grip",
+		Text = "",
+		AutoButtonColor = false,
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(TOUCH and 30 or 16, TOUCH and 30 or 16),
+		ZIndex = 35,
+		Parent = main,
+	})
+	for i = 0, 2 do
+		local dot = new("Frame", {
+			Size = UDim2.fromOffset(3, 3),
+			Position = UDim2.new(1, -5 - (i % 2) * 5, 1, -5 - math.floor(i / 2) * 5),
+			BorderSizePixel = 0,
+			ZIndex = 35,
+			Parent = grip,
+		})
+		bind(dot, "BackgroundColor3", "SubText")
+	end
+	grip.InputBegan:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		if minimized or win._bottom then
+			return
+		end
+		local from, size, at = input.Position, win._size, main.Position
+		watchPointer(input, function(i)
+			local s = math.max(win.UserScale, 0.1)
+			win:SetSize(size.X + (i.Position.X - from.X) / s, size.Y + (i.Position.Y - from.Y) / s)
+			local grown = (win._size - size) * s / 2
+			main.Position = UDim2.new(at.X.Scale, at.X.Offset + grown.X, at.Y.Scale, at.Y.Offset + grown.Y)
+		end)
+	end)
+	win._grip = grip
 	win:_relayout()
 	win._clip = clip
 	X.kitten(win, main)
 	X.backdrop(win, main)
+	if o.Island ~= false then
+		Lib:SetIsland(true, o.Title)
+	end
+	if o.Blur then
+		win:SetBlur(true)
+	end
 	win:_unfold()
 
 	-- rotation / resize
@@ -6532,6 +6793,7 @@ function Lib:Unload()
 			Lib._wm:Destroy()
 		end
 	end)
+	step(X.removeExtras)
 	Lib.KeybindListVisible = false
 	Lib.HUDVisible = true
 	X.binds, X.features = {}, {}
@@ -6548,6 +6810,365 @@ function Lib:Unload()
 	-- sweep every screen of the library, including ones left by an older run
 	step(X.sweep)
 	Lib._unloading = false
+end
+
+---------------------------------------------------------------------------
+-- OPTIONS PANEL (the gear beside a toggle)
+---------------------------------------------------------------------------
+function Window:ClosePopup()
+	local open = self._popup
+	if open then
+		self._popup = nil
+		open.Catcher.Visible = false
+		open.Card.Visible = false
+	end
+end
+
+function X.options(container, row, name)
+	local win, tab = container.Window, container.Tab
+	local catcher = new("TextButton", {
+		Name = "PopupCatcher",
+		Text = "",
+		AutoButtonColor = false,
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		Visible = false,
+		ZIndex = 50,
+		Parent = win.Gui,
+	})
+	local card = new("Frame", {
+		Name = "Popup",
+		Size = UDim2.fromOffset(250, 120),
+		BorderSizePixel = 0,
+		Active = true,
+		Visible = false,
+		ZIndex = 51,
+		Parent = win.Gui,
+	}, { BackgroundColor3 = "Surface" })
+	corner(card, 8)
+	stroke(card, "Accent")
+	local scale = new("UIScale", { Parent = card })
+	label(card, name, {
+		Position = UDim2.fromOffset(12, 6),
+		Size = UDim2.new(1, -24, 0, 22),
+		Font = FONT_BOLD,
+		TextSize = 14,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	local scroll = new("ScrollingFrame", {
+		Position = UDim2.fromOffset(0, 32),
+		Size = UDim2.new(1, 0, 1, -36),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 2,
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		Parent = card,
+	})
+	new("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), PaddingBottom = UDim.new(0, 6), Parent = scroll })
+	local layout = new("UIListLayout", { Padding = UDim.new(0, M.Gap), SortOrder = Enum.SortOrder.LayoutOrder, Parent = scroll })
+
+	local groupName = container.Group and container.Group.Name or ""
+	local panel = setmetatable({
+		Window = win,
+		Tab = { Window = win, Name = tab.Name, Icon = tab.Icon, Frame = scroll },
+		Frame = scroll,
+		Group = { Name = groupName .. "/" .. string.lower(plain(name)), Title = name },
+		_order = 0,
+	}, Container)
+
+	local function fit()
+		local screen = win.Gui.AbsoluteSize
+		if screen.X <= 0 then
+			screen = workspace.CurrentCamera.ViewportSize
+		end
+		local zoom = math.max(win.UserScale, 0.1)
+		scale.Scale = zoom
+		local content = layout.AbsoluteContentSize.Y / zoom
+		local height = math.clamp(content + 44, 80, math.min(360, (screen.Y - 16) / zoom))
+		card.Size = UDim2.fromOffset(250, height)
+		local main = win.Main
+		local at, size = main.AbsolutePosition - win.Gui.AbsolutePosition, main.AbsoluteSize
+		local w, h = 250 * zoom, height * zoom
+		local x = at.X + size.X + 8
+		if x + w > screen.X - 8 then
+			x = at.X - w - 8
+		end
+		if x < 8 then
+			x = (screen.X - w) / 2 -- no room beside the menu
+		end
+		local y = math.clamp(row.AbsolutePosition.Y - win.Gui.AbsolutePosition.Y - 30, 8, math.max(screen.Y - h - 8, 8))
+		card.Position = UDim2.fromOffset(x, y)
+	end
+
+	local handle = { Catcher = catcher, Card = card }
+	function panel:Open()
+		if win._popup == handle then
+			return
+		end
+		win:ClosePopup()
+		win._popup = handle
+		catcher.Visible = true
+		card.Visible = true
+		fit()
+		task.delay(0.05, function()
+			if win._popup == handle then
+				fit()
+			end
+		end)
+	end
+	function panel:Close()
+		if win._popup == handle then
+			win:ClosePopup()
+		end
+	end
+	function panel:Toggle()
+		if win._popup == handle then
+			win:ClosePopup()
+		else
+			panel:Open()
+		end
+	end
+	catcher.Activated:Connect(function()
+		win:ClosePopup()
+	end)
+
+	panel.Anchor = {
+		Items = tab._items,
+		Row = row,
+		Name = name,
+		Group = container.Group,
+		Sub = tab.Owner and tab or nil,
+		Open = function()
+			panel:Open()
+		end,
+	}
+	return panel
+end
+
+---------------------------------------------------------------------------
+-- SUB-TABS
+---------------------------------------------------------------------------
+function Container:AddSubTab(name)
+	local tab = self.Tab
+	assert(tab and tab.Button, "AddSubTab is called on a tab")
+	local win = tab.Window
+	if not tab._subs then
+		tab._subs = {}
+		tab._subBar = new("ScrollingFrame", {
+			Name = "SubTabs",
+			Size = UDim2.new(1, 0, 0, TOUCH and 36 or 28),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ScrollBarThickness = 0,
+			CanvasSize = UDim2.new(),
+			AutomaticCanvasSize = Enum.AutomaticSize.X,
+			ScrollingDirection = Enum.ScrollingDirection.X,
+			LayoutOrder = 0,
+			Parent = tab.Frame,
+		})
+		new("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			Padding = UDim.new(0, 6),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Parent = tab._subBar,
+		})
+	end
+	local index = #tab._subs + 1
+	local button = new("TextButton", {
+		Text = tostring(name or ("Page " .. index)),
+		Font = FONT,
+		TextSize = 14,
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		Size = UDim2.new(0, 0, 1, -4),
+		AutomaticSize = Enum.AutomaticSize.X,
+		LayoutOrder = index,
+		Parent = tab._subBar,
+	})
+	corner(button, 6)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14), Parent = button })
+	local edge = new("UIStroke", { Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = button })
+	local page = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		Visible = index == 1,
+		LayoutOrder = index,
+		Parent = tab.Frame,
+	})
+	new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = page })
+
+	local sub = setmetatable({
+		Window = win,
+		Frame = page,
+		Scroll = tab.Frame,
+		Name = tostring(tab.Name) .. "/" .. tostring(name),
+		Icon = tab.Icon,
+		Owner = tab,
+		Active = index == 1,
+		_items = tab._items,
+	}, Container)
+	sub.Tab = sub
+
+	local function render()
+		local t = TH()
+		button.BackgroundColor3 = sub.Active and t.SurfaceAlt or t.Surface
+		button.TextColor3 = sub.Active and t.Text or t.SubText
+		edge.Color = sub.Active and t.Accent or t.Stroke
+	end
+	hook(button, render)
+	sub._render = render
+	function sub:Select()
+		win:ClosePopup()
+		for _, other in ipairs(tab._subs) do
+			other.Active = other == sub
+			other.Frame.Visible = other.Active
+			other._render()
+		end
+		tab.Frame.CanvasPosition = Vector2.new(0, 0)
+	end
+	button.Activated:Connect(function()
+		Lib:PlaySound("Click")
+		sub:Select()
+	end)
+	table.insert(tab._subs, sub)
+	return sub
+end
+
+---------------------------------------------------------------------------
+-- STATUS ISLAND
+---------------------------------------------------------------------------
+function Lib:SetIsland(on, title)
+	Lib.IslandTitle = title or Lib.IslandTitle or "ZenWare"
+	Lib.IslandEnabled = on == true
+	if not on then
+		if X.island then
+			X.island.Gui:Destroy()
+			X.island = nil
+		end
+		return
+	end
+	if X.island and X.island.Gui.Parent then
+		return
+	end
+	local gui = makeGui("Island", 1500, true)
+	local pill = new("Frame", {
+		Name = "Island",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 8),
+		Size = UDim2.fromOffset(120, 26),
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		Parent = gui,
+	}, { BackgroundColor3 = "Background" })
+	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = pill })
+	stroke(pill, "Stroke")
+	local dot = new("Frame", {
+		Size = UDim2.fromOffset(7, 7),
+		Position = UDim2.new(0, 12, 0.5, -3),
+		BorderSizePixel = 0,
+		Parent = pill,
+	}, { BackgroundColor3 = "Accent" })
+	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = dot })
+	local text = label(pill, Lib.IslandTitle, {
+		Position = UDim2.fromOffset(26, 0),
+		Size = UDim2.new(1, -36, 1, 0),
+		TextSize = 13,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	X.island = { Gui = gui, Pill = pill, Text = text, Ticket = 0 }
+end
+
+-- grows the pill to show a message, then shrinks back
+function Lib:Island(message, duration)
+	local island = X.island
+	if not island or not island.Gui.Parent then
+		return
+	end
+	island.Ticket = island.Ticket + 1
+	local mine = island.Ticket
+	island.Text.Text = tostring(message)
+	local width = TextService:GetTextSize(plain(message), 15, FONT, Vector2.new(400, 100)).X
+	tween(island.Pill, 0.35, { Size = UDim2.fromOffset(math.clamp(width + 52, 150, 320), 34) }, Enum.EasingStyle.Back)
+	task.delay(duration or 2.2, function()
+		if island.Ticket == mine and island.Pill.Parent then
+			island.Text.Text = Lib.IslandTitle
+			tween(island.Pill, 0.3, { Size = UDim2.fromOffset(120, 26) })
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- FROSTED GLASS
+---------------------------------------------------------------------------
+function Window:_applyBlur()
+	local on = self.BlurEnabled and self.Open
+	if on and not (self._blur and self._blur.Parent) then
+		self._blur = new("BlurEffect", { Name = "ZenWareUI_Blur", Size = 0, Parent = game:GetService("Lighting") })
+		tween(self._blur, 0.3, { Size = 18 })
+	elseif not on and self._blur then
+		self._blur:Destroy()
+		self._blur = nil
+	end
+end
+
+-- blurs the game behind the menu and makes the window slightly see-through
+function Window:SetBlur(on)
+	self.BlurEnabled = on == true
+	self.Main.BackgroundTransparency = self.BlurEnabled and 0.15 or 0
+	X.paintPanels(self)
+	self:_applyBlur()
+end
+
+---------------------------------------------------------------------------
+-- SOUNDS AND GRADIENT
+---------------------------------------------------------------------------
+-- FILL: sound ids. In Studio or create.roblox.com open Toolbox > Audio, pick a
+-- short sound and copy its id; then Lib:SetSounds({ Click = id, Open = id, Close = id })
+Lib.Sounds = { Click = "", Open = "", Close = "" }
+Lib.SoundsEnabled = true
+Lib.SoundVolume = 0.4
+
+function Lib:SetSounds(list)
+	for k, v in pairs(list or {}) do
+		Lib.Sounds[k] = v
+	end
+end
+
+function Lib:PlaySound(kind)
+	local id = Lib.Sounds[kind]
+	if not Lib.SoundsEnabled or Lib._unloading or id == nil or id == "" then
+		return
+	end
+	X.soundCache = X.soundCache or {}
+	local sound = X.soundCache[kind]
+	if not (sound and sound.Parent and X.soundCache[kind .. "Id"] == id) then
+		if sound then
+			sound:Destroy()
+		end
+		local asset = tonumber(id) and ("rbxassetid://" .. id) or tostring(id)
+		sound = new("Sound", { Name = "ZenWareUI_Sound", SoundId = asset, Parent = game:GetService("SoundService") })
+		X.soundCache[kind], X.soundCache[kind .. "Id"] = sound, id
+	end
+	sound.Volume = Lib.SoundVolume
+	sound:Play()
+end
+
+function X.removeExtras()
+	Lib:SetIsland(false)
+	for key, sound in pairs(X.soundCache or {}) do
+		if not string.find(key, "Id$") then
+			sound:Destroy()
+		end
+	end
+	X.soundCache = nil
+	Lib.Gradient = nil
+end
+
+function Lib:SetGradient(from, to)
+	Lib.Gradient = (from and to) and { from, to } or nil
+	refresh(true)
 end
 
 -- colored text for any name, label or notification.
