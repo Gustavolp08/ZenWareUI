@@ -34,7 +34,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "3.11.0",
+	Version = "3.12.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -1087,7 +1087,8 @@ function Lib:CreateWatermark(o)
 	end)
 	draggable(frame, frame)
 
-	local wm = { Visible = true, Gui = gui }
+	local wm = { Visible = true, Gui = gui, Frame = frame }
+	X.placeWidget("Watermark", frame)
 	local opts = {
 		Title = o.Title or "ZENWARE",
 		ShowUser = o.ShowUser == true or (o.ShowUser == nil and not TOUCH),
@@ -2183,6 +2184,7 @@ local function register(self, frame, name)
 	end
 	local tab = self.Tab
 	local anchor = self.Anchor
+	local gate = self.Gate
 	if anchor then
 		-- a control inside an options panel: the result points at its feature
 		table.insert(anchor.Items, {
@@ -2197,7 +2199,7 @@ local function register(self, frame, name)
 		return
 	end
 	if tab and tab._items then
-		table.insert(tab._items, { Frame = frame, Name = string.lower(plain(name)), Label = tostring(name or ""), Group = self.Group, Sub = tab.Owner and tab or nil })
+		table.insert(tab._items, { Frame = frame, Name = string.lower(plain(name)), Label = tostring(name or ""), Group = self.Group, Sub = tab.Owner and tab or nil, Gate = gate })
 	end
 end
 
@@ -2512,6 +2514,7 @@ function Lib:SetKeybindList(v)
 		new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Parent = X.listBody })
 		X.listFrame, X.listRows = f, {}
 		draggable(f, f)
+		X.placeWidget("Keybinds", f)
 	end
 	X.listGui.Enabled = true
 	X.drawBinds()
@@ -3559,8 +3562,17 @@ function Container:AddToggle(o)
 
 	local obj = {}
 	local container = self
+	local watchers = {}
+	obj._row = r
+	function obj:Watch(fn)
+		table.insert(watchers, fn)
+		fn(state)
+	end
 	function obj:Set(v, silent)
 		state = v == true
+		for _, fn in ipairs(watchers) do
+			safe(fn, state)
+		end
 		render(true)
 		if o.Flag then
 			Lib.Flags[o.Flag] = state
@@ -5227,6 +5239,9 @@ function Window:JumpTo(hit)
 		hit.Item.Sub:Select()
 	end
 	local frame, page = hit.Item.Frame, hit.Tab.Frame
+	if hit.Item.Gate and not hit.Item.Gate.Open() then
+		frame = hit.Item.Gate.Row -- hidden option: point at the switch that shows it
+	end
 	-- a moment for the page to be laid out before measuring
 	task.delay(0.08, function()
 		if not frame.Parent then
@@ -5600,6 +5615,9 @@ function Window:Toggle(state)
 		return
 	end
 	self.Open = state
+	if state and X.arrange then
+		X.arrange.Finish()
+	end
 	X.hideTip()
 	self:ClosePopup()
 	self:_applyBlur()
@@ -5826,7 +5844,7 @@ function Window:ListConfigs()
 	return out
 end
 
-function Window:SaveConfig(name)
+function Window:_saveConfig(name)
 	name = X.clean(name)
 	if name == "" then
 		return false, "Type a config name first."
@@ -5861,6 +5879,8 @@ function Window:SaveConfig(name)
 		constellation = self.Constellation == true,
 		wave = self.Wave ~= false,
 		crosshair = X.packCrosshair(),
+		autoLite = self.AutoLite ~= false,
+		layout = X.layout or {},
 		animations = self.Animations ~= false,
 		size = self.BaseSize and { x = self.BaseSize.X, y = self.BaseSize.Y } or false,
 	} }
@@ -5876,6 +5896,19 @@ function Window:SaveConfig(name)
 		return false, "Could not write the file."
 	end
 	return true, name
+end
+
+-- what is saved is what the user chose, not what lite mode switched off
+function Window:SaveConfig(name)
+	local lite = self._lite
+	if lite then
+		self:_leaveLite()
+	end
+	local ok, message = self:_saveConfig(name)
+	if lite then
+		self:_enterLite()
+	end
+	return ok, message
 end
 
 function X.same(a, b)
@@ -5909,6 +5942,8 @@ function Window:LoadConfig(name)
 		return false, "A config is already loading."
 	end
 	self._loading = true
+	self:_leaveLite() -- the config decides; the monitor turns it on again if needed
+	self._liteGrace = os.clock() + 5
 
 	-- how long each step held the game, so a freeze can be traced to its cause
 	local slowest, slowTime = nil, 0
@@ -6009,6 +6044,13 @@ function Window:LoadConfig(name)
 			Lib:SetGradientMode(ui.gradientMode or "Static")
 		elseif ui.gradientMode then
 			Lib:SetGradientMode(ui.gradientMode)
+		end
+		if type(ui.autoLite) == "boolean" then
+			self:SetAutoLite(ui.autoLite)
+		end
+		if type(ui.layout) == "table" then
+			X.layout = ui.layout
+			X.applyLayout()
 		end
 		if ui.style then
 			self:SetStyle(ui.style)
@@ -6524,6 +6566,23 @@ function Window:AddSettingsTab()
 		end,
 	})
 
+	ui:AddButton({
+		Name = "Arrange screen",
+		Callback = function()
+			self:ArrangeScreen()
+		end,
+	})
+	local lite = ui:AddToggle({
+		NoSave = true,
+		HUD = false,
+		Name = "Auto lite mode",
+		Tooltip = "Turns heavy effects off if the FPS stays low.",
+		Default = self.AutoLite ~= false,
+		Callback = function(v)
+			self:SetAutoLite(v)
+		end,
+	})
+
 	-- THEME EDITOR: live colors, saved as a new theme
 	local editor = tab:AddSection("Theme editor", "Right")
 	local parts = {
@@ -6661,6 +6720,7 @@ function Window:AddSettingsTab()
 
 	-- shows the values a loaded config applied, without firing callbacks again
 	self._syncSettings = function()
+		lite:Set(self.AutoLite ~= false, true)
 		showLook()
 		compact:Set(self.Compact == true, true)
 		animations:Set(self.Animations ~= false, true)
@@ -7275,6 +7335,7 @@ function Lib:CreateWindow(o)
 	if o.Blur then
 		win:SetBlur(true)
 	end
+	win:SetAutoLite(o.AutoLite ~= false)
 	if o.Compact then
 		win:SetCompact(true)
 	end
@@ -7575,6 +7636,12 @@ function X.options(container, row, name)
 	local function isOpen()
 		return win._popups ~= nil and win._popups[handle] == true
 	end
+	-- options that appear or vanish change the height
+	layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+		if isOpen() then
+			fit()
+		end
+	end)
 	local function front()
 		win._popupZ = (win._popupZ or 51) + 1
 		card.ZIndex = win._popupZ
@@ -7766,6 +7833,7 @@ function Lib:SetIsland(on, title)
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
 	X.island = { Gui = gui, Pill = pill, Text = text, Ticket = 0 }
+	X.placeWidget("Island", pill)
 end
 
 -- grows the pill to show a message, then shrinks back
@@ -7854,6 +7922,11 @@ function X.removeExtras()
 	X.cross, X.preview, X.target = nil, nil, nil
 	X.selectionListeners = {}
 	Lib.SelectedPlayer = nil
+	if X.arrange then
+		X.arrange.Gui:Destroy()
+		X.arrange = nil
+	end
+	X.layout = {}
 	Lib.Crosshair.Enabled = false
 	Lib.Gradient, Lib.GradientMode = nil, nil
 	if X.gradientConn then
@@ -8500,6 +8573,7 @@ function Lib:TargetHUD()
 	local bar = new("Frame", { Size = UDim2.fromScale(0, 1), BorderSizePixel = 0, Parent = track })
 	corner(bar, 4)
 	draggable(card, card)
+	X.placeWidget("Target card", card)
 
 	local hud = { Gui = gui, Card = card }
 	local shownId = nil
@@ -8721,6 +8795,363 @@ function Container:AddPlayerPreview(o)
 			return Lib.SelectedPlayer
 		end,
 	}
+end
+
+---------------------------------------------------------------------------
+-- DEPENDENT OPTIONS
+--   local aim = section:AddToggle({ Name = "Aimbot" })
+--   local extra = section:When(aim)      -- When(aim, false): shown while off
+--   extra:AddSlider(...)
+---------------------------------------------------------------------------
+function Container:When(toggle, wanted)
+	assert(type(toggle) == "table" and toggle.Watch, "When() needs a toggle")
+	wanted = wanted ~= false
+	local wrap = new("Frame", {
+		Name = "When",
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		LayoutOrder = nextOrder(self),
+		Parent = self.Frame,
+	})
+	new("UIListLayout", { Padding = UDim.new(0, M.Gap), SortOrder = Enum.SortOrder.LayoutOrder, Parent = wrap })
+	local inner = setmetatable({
+		Window = self.Window,
+		Tab = self.Tab,
+		Frame = wrap,
+		Group = self.Group,
+		Anchor = self.Anchor,
+		Gate = { Row = toggle._row, Open = function()
+			return wrap.Visible
+		end },
+		_order = 0,
+	}, Container)
+	toggle:Watch(function(state)
+		wrap.Visible = state == wanted
+	end)
+	return inner
+end
+
+---------------------------------------------------------------------------
+-- ARRANGE SCREEN: drag every floating widget, with magnetic guides
+---------------------------------------------------------------------------
+X.layout = {}
+
+function X.widgets()
+	local list = {}
+	if Lib._wm and Lib._wm.Frame then
+		list["Watermark"] = Lib._wm.Frame
+	end
+	if X.listFrame and X.listFrame.Parent then
+		list["Keybinds"] = X.listFrame
+	end
+	if X.island and X.island.Gui.Parent then
+		list["Island"] = X.island.Pill
+	end
+	if X.target and X.target.Gui.Parent then
+		list["Target card"] = X.target.Card
+	end
+	if X.hudRoot and X.hudRoot.Parent then
+		list["Active deck"] = X.hudRoot
+	end
+	return list
+end
+
+function X.placeWidget(name, frame)
+	local at = X.layout and X.layout[name]
+	if type(at) == "table" and #at == 4 then
+		frame.Position = UDim2.new(at[1], at[2], at[3], at[4])
+		clampToScreen(frame)
+	end
+end
+
+function X.applyLayout()
+	for name, frame in pairs(X.widgets()) do
+		X.placeWidget(name, frame)
+	end
+end
+
+local function magnet(value, size, area)
+	for _, stop in ipairs({ 8, (area - size) / 2, area - size - 8 }) do
+		if math.abs(value - stop) < 12 then
+			return stop, stop
+		end
+	end
+	return math.clamp(value, 0, math.max(area - size, 0)), nil
+end
+
+function Window:ArrangeScreen()
+	if X.arrange then
+		return
+	end
+	self:Toggle(false)
+
+	-- widgets that are usually hidden show up for the occasion
+	local restore = {}
+	if Lib._wm then
+		local gui, was = Lib._wm.Gui, Lib._wm.Gui.Enabled
+		gui.Enabled = true
+		table.insert(restore, function()
+			gui.Enabled = was
+		end)
+	end
+	if not (Lib.KeybindListVisible and X.listGui and X.listGui.Parent) then
+		Lib:SetKeybindList(true)
+		table.insert(restore, function()
+			Lib:SetKeybindList(false)
+		end)
+	end
+	local card = Lib:TargetHUD()
+	if not card.Card.Visible then
+		card:Set({ Name = "Target", Health = 70, MaxHealth = 100, Distance = 20 })
+		table.insert(restore, function()
+			card:Hide()
+		end)
+	end
+
+	local gui = makeGui("Arrange", 2500, true)
+	local shade = new("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0.55,
+		BorderSizePixel = 0,
+		Active = true,
+		Parent = gui,
+	})
+	local vertical = new("Frame", { Size = UDim2.new(0, 1, 1, 0), BorderSizePixel = 0, Visible = false, Parent = shade }, { BackgroundColor3 = "Accent" })
+	local horizontal = new("Frame", { Size = UDim2.new(1, 0, 0, 1), BorderSizePixel = 0, Visible = false, Parent = shade }, { BackgroundColor3 = "Accent" })
+	label(shade, "Drag the widgets. They snap to edges and center.", {
+		Position = UDim2.new(0, 0, 0.5, -46),
+		Size = UDim2.new(1, 0, 0, 20),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextColor3 = Color3.new(1, 1, 1),
+	})
+
+	local handles = {}
+	local function follow()
+		local base = gui.AbsolutePosition
+		for frame, handle in pairs(handles) do
+			local pos, size = frame.AbsolutePosition, frame.AbsoluteSize
+			handle.Position = UDim2.fromOffset(pos.X - base.X, pos.Y - base.Y)
+			handle.Size = UDim2.fromOffset(math.max(size.X, 40), math.max(size.Y, 24))
+		end
+	end
+
+	local defaults = {}
+	for name, frame in pairs(X.widgets()) do
+		defaults[name] = frame.Position
+		local handle = new("TextButton", {
+			Name = "Handle",
+			Text = name,
+			Font = FONT_BOLD,
+			TextSize = 11,
+			TextColor3 = Color3.new(1, 1, 1),
+			TextTransparency = 0.2,
+			AutoButtonColor = false,
+			BackgroundTransparency = 0.85,
+			BorderSizePixel = 0,
+			Parent = gui,
+		}, { BackgroundColor3 = "Accent" })
+		stroke(handle, "Accent")
+		handles[frame] = handle
+		handle.InputBegan:Connect(function(input)
+			if not isDown(input) then
+				return
+			end
+			local start, from = input.Position, frame.Position
+			local parent = frame.Parent
+			local origin, area, size = parent.AbsolutePosition, parent.AbsoluteSize, frame.AbsoluteSize
+			local left, top = frame.AbsolutePosition.X - origin.X, frame.AbsolutePosition.Y - origin.Y
+			watchPointer(input, function(i)
+				local d = i.Position - start
+				local x, lineX = magnet(left + d.X, size.X, area.X)
+				local y, lineY = magnet(top + d.Y, size.Y, area.Y)
+				frame.Position = UDim2.new(from.X.Scale, from.X.Offset + x - left, from.Y.Scale, from.Y.Offset + y - top)
+				vertical.Visible = lineX ~= nil
+				horizontal.Visible = lineY ~= nil
+				if lineX then
+					vertical.Position = UDim2.fromOffset(lineX + size.X / 2, 0)
+				end
+				if lineY then
+					horizontal.Position = UDim2.fromOffset(0, lineY + size.Y / 2)
+				end
+				follow()
+			end, function()
+				vertical.Visible, horizontal.Visible = false, false
+				local at = frame.Position
+				X.layout[name] = { at.X.Scale, at.X.Offset, at.Y.Scale, at.Y.Offset }
+				if name == "Active deck" then
+					local screen = X.hudArea()
+					X.hudPos = { x = at.X.Offset / screen.X, y = at.Y.Offset / screen.Y }
+				end
+			end)
+		end)
+	end
+	follow()
+	task.delay(0.1, follow)
+
+	local arrange = { Gui = gui }
+	function arrange.Finish()
+		if X.arrange ~= arrange then
+			return
+		end
+		X.arrange = nil
+		gui:Destroy()
+		for _, undo in ipairs(restore) do
+			safe(undo)
+		end
+		if not self.Open then
+			self:Toggle(true)
+		end
+	end
+	X.arrange = arrange
+
+	local function button(text, x, fn)
+		local b = new("TextButton", {
+			Name = text,
+			Text = text,
+			Font = FONT_BOLD,
+			TextSize = 14,
+			AutoButtonColor = false,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, x, 0.5, 0),
+			Size = UDim2.fromOffset(100, 34),
+			Parent = gui,
+		}, { BackgroundColor3 = "Surface", TextColor3 = "Text" })
+		corner(b, 8)
+		stroke(b, "Accent")
+		b.Activated:Connect(fn)
+	end
+	button("Done", -56, function()
+		arrange.Finish()
+	end)
+	button("Reset", 56, function()
+		X.layout = {}
+		X.hudPos = nil
+		for name, frame in pairs(X.widgets()) do
+			if defaults[name] then
+				frame.Position = defaults[name]
+			end
+		end
+		X.placeDeck()
+		follow()
+	end)
+end
+
+---------------------------------------------------------------------------
+-- AUTO LITE: heavy effects go off when the FPS stays low
+---------------------------------------------------------------------------
+Lib.LiteBelow = 30
+
+-- switches off what costs frames and remembers it
+function Window:_enterLite()
+	if self._lite then
+		return {}
+	end
+	local undo, names = {}, {}
+	local function off(active, name, stop, start)
+		if active then
+			safe(stop)
+			table.insert(undo, start)
+			table.insert(names, name)
+		end
+	end
+	off(self.Constellation, "constellation", function()
+		self:SetConstellation(false)
+	end, function()
+		self:SetConstellation(true)
+	end)
+	off(self.Spotlight, "spotlight", function()
+		self:SetSpotlight(false)
+	end, function()
+		self:SetSpotlight(true)
+	end)
+	off(self.BorderLight, "border light", function()
+		self:SetBorderLight(false)
+	end, function()
+		self:SetBorderLight(true)
+	end)
+	off(self.BlurEnabled, "frosted glass", function()
+		self:SetBlur(false)
+	end, function()
+		self:SetBlur(true)
+	end)
+	local mode = X.gradientMode()
+	off(mode == "Moving" or mode == "Rainbow", "moving gradient", function()
+		Lib:SetGradientMode("Static")
+	end, function()
+		Lib:SetGradientMode(mode)
+	end)
+	off(Lib.Rainbow, "rainbow", function()
+		Lib:SetRainbow(false)
+	end, function()
+		Lib:SetRainbow(true)
+	end)
+	if #names > 0 then
+		-- small ones go along only when something heavy was on
+		local wave, animations = self.Wave, self.Animations
+		self.Wave, self.Animations = false, false
+		table.insert(undo, function()
+			self.Wave, self.Animations = wave, animations
+		end)
+		self._lite = undo
+	end
+	return names
+end
+
+function Window:_leaveLite()
+	local undo = self._lite
+	if not undo then
+		return
+	end
+	self._lite = nil
+	for _, start in ipairs(undo) do
+		safe(start)
+	end
+end
+
+function Window:SetAutoLite(on)
+	self.AutoLite = on == true
+	if not self.AutoLite then
+		if self._liteConn then
+			self._liteConn:Disconnect()
+			self._liteConn = nil
+		end
+		self:_leaveLite()
+		return
+	end
+	if self._liteConn then
+		return
+	end
+	self._liteGrace = os.clock() + 5 -- loading stutters do not count
+	local frames, elapsed, slow = 0, 0, 0
+	self._liteConn = RunService.Heartbeat:Connect(function(dt)
+		frames, elapsed = frames + 1, elapsed + dt
+		if elapsed < 1 then
+			return
+		end
+		local fps = frames / elapsed
+		frames, elapsed = 0, 0
+		if os.clock() < self._liteGrace or self._lite then
+			slow = 0
+			return
+		end
+		slow = fps < Lib.LiteBelow and slow + 1 or 0
+		if slow >= 3 then
+			slow = 0
+			local names = self:_enterLite()
+			if #names > 0 then
+				Lib:Notify({
+					Title = "Lite mode",
+					Content = "Low FPS. Turned off: " .. table.concat(names, ", ") .. ". Turn off Auto lite mode to bring them back.",
+					Type = "Warning",
+					Duration = 10,
+				})
+			end
+		end
+	end)
+	table.insert(self._conns, self._liteConn)
 end
 
 -- colored text for any name, label or notification.

@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-3.11.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.12.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -333,3 +333,16 @@ loader:Finish("ready", Window)
 ```
 
 The line around the card advances only when a step ends. A failed step shows Retry / Close. The full animation plays on the first run; later runs are short, and a click skips it. Colors and logo come from the theme of the auto loaded config.
+
+## Dependent options, arrange screen, lite mode
+
+```lua
+local aim = Section:AddToggle({ Name = "Aimbot" })
+local extra = Section:When(aim)          -- shown only while the toggle is on
+extra:AddSlider({ Name = "FOV", Min = 10, Max = 300, Default = 90 })
+
+Window:ArrangeScreen()                   -- also a button in Settings
+Window:SetAutoLite(false)                -- on by default; threshold: ZenWare.LiteBelow (30)
+```
+
+Positions set while arranging are saved with the config. The crosshair stays centered.

@@ -65,6 +65,8 @@ local Aim = Controls:AddToggle({ Name = "Aim assist" })
 local AimOptions = Aim:AddOptions() -- opens from the gear
 AimOptions:AddSlider({ Name = "FOV", Min = 10, Max = 300, Default = 90 })
 AimOptions:AddSlider({ Name = "Smoothing", Min = 1, Max = 20, Default = 6 })
+local AimExtra = Controls:When(Aim) -- appears only while "Aim assist" is on
+AimExtra:AddSlider({ Name = "Max distance", Min = 20, Max = 500, Default = 150 })
 
 local Pages = Window:AddTab("Pages", "package")
 Pages:AddSubTab("Players"):AddSection("ESP"):AddToggle({ Name = "Box" })
