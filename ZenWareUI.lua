@@ -34,7 +34,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "3.12.0",
+	Version = "3.13.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -3592,6 +3592,33 @@ function Container:AddToggle(o)
 	function obj:Get()
 		return state
 	end
+	if o.HUD ~= false and not o.NoSave then
+		local win = container.Window
+		local entry = {
+			Id = plain(table.concat({ tostring(container.Tab and container.Tab.Name), tostring(container.Group and container.Group.Name or ""), tostring(o.Name or "Toggle") }, "/")),
+			Name = o.Name or "Toggle",
+			Icon = o.Icon,
+			Obj = obj,
+		}
+		win._wheelAll = win._wheelAll or {}
+		table.insert(win._wheelAll, entry)
+		function obj:PinToWheel(icon)
+			entry.Icon = icon or entry.Icon
+			return win:PinToWheel(entry.Id, true)
+		end
+		-- right click (PC) puts the feature on the wheel or takes it off
+		r.MouseButton2Click:Connect(function()
+			local pin = not table.find(win.WheelPins or {}, entry.Id)
+			local ok = win:PinToWheel(entry.Id, pin)
+			Lib:Notify({
+				Title = "Quick wheel",
+				Content = not ok and "The wheel is full (8)." or (entry.Name .. (pin and " added." or " removed.")),
+				Type = ok and "Success" or "Warning",
+				Duration = 3,
+			})
+		end)
+	end
+
 	-- a gear beside the switch; the controls added to it open in a floating panel
 	local options
 	function obj:AddOptions()
@@ -5702,6 +5729,7 @@ end
 
 function Window:Destroy()
 	X.hideTip()
+	self:CloseWheel(false)
 	self:ClosePopup()
 	self.BlurEnabled = false
 	self:_applyBlur()
@@ -5880,6 +5908,9 @@ function Window:_saveConfig(name)
 		wave = self.Wave ~= false,
 		crosshair = X.packCrosshair(),
 		autoLite = self.AutoLite ~= false,
+		wheel = self.WheelEnabled == true,
+		wheelKey = self.WheelKey and self.WheelKey.Name or "Q",
+		wheelPins = self.WheelPins or {},
 		layout = X.layout or {},
 		animations = self.Animations ~= false,
 		size = self.BaseSize and { x = self.BaseSize.X, y = self.BaseSize.Y } or false,
@@ -6047,6 +6078,12 @@ function Window:LoadConfig(name)
 		end
 		if type(ui.autoLite) == "boolean" then
 			self:SetAutoLite(ui.autoLite)
+		end
+		if type(ui.wheel) == "boolean" then
+			self:SetQuickWheel(ui.wheel, ui.wheelKey and Enum.KeyCode[ui.wheelKey])
+		end
+		if type(ui.wheelPins) == "table" then
+			self.WheelPins = ui.wheelPins
 		end
 		if type(ui.layout) == "table" then
 			X.layout = ui.layout
@@ -6583,6 +6620,26 @@ function Window:AddSettingsTab()
 		end,
 	})
 
+	local wheelOn = ui:AddToggle({
+		NoSave = true,
+		HUD = false,
+		Name = "Quick wheel",
+		Tooltip = "Hold the key, point, release. Right click a toggle to choose what is on it.",
+		Default = self.WheelEnabled == true,
+		Callback = function(v)
+			self:SetQuickWheel(v)
+		end,
+	})
+	local wheelKey = ui:AddDropdown({
+		NoSave = true,
+		Name = "Wheel key",
+		Options = { "Q", "V", "G", "X", "Z", "C", "LeftAlt" },
+		Default = self.WheelKey and self.WheelKey.Name or "Q",
+		Callback = function(v)
+			self.WheelKey = Enum.KeyCode[v]
+		end,
+	})
+
 	-- THEME EDITOR: live colors, saved as a new theme
 	local editor = tab:AddSection("Theme editor", "Right")
 	local parts = {
@@ -6721,6 +6778,8 @@ function Window:AddSettingsTab()
 	-- shows the values a loaded config applied, without firing callbacks again
 	self._syncSettings = function()
 		lite:Set(self.AutoLite ~= false, true)
+		wheelOn:Set(self.WheelEnabled == true, true)
+		wheelKey:Set(self.WheelKey and self.WheelKey.Name or "Q", true)
 		showLook()
 		compact:Set(self.Compact == true, true)
 		animations:Set(self.Animations ~= false, true)
@@ -7336,6 +7395,9 @@ function Lib:CreateWindow(o)
 		win:SetBlur(true)
 	end
 	win:SetAutoLite(o.AutoLite ~= false)
+	if o.QuickWheel ~= false then
+		win:SetQuickWheel(true, o.WheelKey)
+	end
 	if o.Compact then
 		win:SetCompact(true)
 	end
@@ -7922,6 +7984,7 @@ function X.removeExtras()
 	X.cross, X.preview, X.target = nil, nil, nil
 	X.selectionListeners = {}
 	Lib.SelectedPlayer = nil
+	X.wheelButton = nil
 	if X.arrange then
 		X.arrange.Gui:Destroy()
 		X.arrange = nil
@@ -8854,6 +8917,9 @@ function X.widgets()
 	if X.hudRoot and X.hudRoot.Parent then
 		list["Active deck"] = X.hudRoot
 	end
+	if X.wheelButton and X.wheelButton.Parent then
+		list["Wheel button"] = X.wheelButton
+	end
 	return list
 end
 
@@ -9152,6 +9218,305 @@ function Window:SetAutoLite(on)
 		end
 	end)
 	table.insert(self._conns, self._liteConn)
+end
+
+---------------------------------------------------------------------------
+-- QUICK WHEEL: hold the key (or the round button on touch), point at a
+-- slot, release to switch it. Up to 8 slots.
+--   toggle:PinToWheel("zap")     or right click a toggle in the menu
+-- With nothing pinned, the first 8 toggles are used.
+---------------------------------------------------------------------------
+local SLOTS, RADIUS, DEAD = 8, 128, 42
+
+function Window:PinToWheel(id, on)
+	self.WheelPins = self.WheelPins or {}
+	local at = table.find(self.WheelPins, id)
+	if on then
+		if at then
+			return true
+		end
+		if #self.WheelPins >= SLOTS then
+			return false
+		end
+		table.insert(self.WheelPins, id)
+	elseif at then
+		table.remove(self.WheelPins, at)
+	end
+	return true
+end
+
+function Window:_wheelItems()
+	local all, items = self._wheelAll or {}, {}
+	for _, id in ipairs(self.WheelPins or {}) do
+		for _, entry in ipairs(all) do
+			if entry.Id == id then
+				table.insert(items, entry)
+				break
+			end
+		end
+	end
+	if #items == 0 then
+		for i = 1, math.min(SLOTS, #all) do
+			items[i] = all[i]
+		end
+	end
+	return items
+end
+
+-- which slot the pointer is aiming at: slot 1 is on top, clockwise
+local function sector(dx, dy, count)
+	if dx * dx + dy * dy < DEAD * DEAD then
+		return nil
+	end
+	local turn = (math.atan2(dx, -dy) / (math.pi * 2)) % 1
+	return math.floor(turn * count + 0.5) % count + 1
+end
+
+function Window:OpenWheel()
+	if self._wheel or not self.WheelEnabled then
+		return
+	end
+	local items = self:_wheelItems()
+	if #items == 0 then
+		return
+	end
+	local gui = makeGui("Wheel", 2400, true)
+	local wheel = { Gui = gui, Items = items, Slots = {} }
+	self._wheel = wheel
+
+	local shade = new("TextButton", {
+		Name = "Shade",
+		Text = "",
+		AutoButtonColor = false,
+		Modal = true, -- frees the mouse in first person games
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Parent = gui,
+	})
+	tween(shade, 0.15, { BackgroundTransparency = 0.45 })
+	local hub = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(RADIUS * 2 + 90, RADIUS * 2 + 90),
+		BackgroundTransparency = 1,
+		Parent = gui,
+	})
+	local screen = gui.AbsoluteSize
+	local fit = 1
+	if screen.X > 0 then
+		fit = math.min(1, (math.min(screen.X, screen.Y) - 16) / (RADIUS * 2 + 90))
+	end
+	wheel.Fit = fit
+	local scale = new("UIScale", { Scale = fit * 0.7, Parent = hub })
+	tween(scale, 0.2, { Scale = fit }, Enum.EasingStyle.Back)
+
+	local function disc(parent, size, x, y)
+		local f = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, x or 0, 0.5, y or 0),
+			Size = UDim2.fromOffset(size, size),
+			BorderSizePixel = 0,
+			Parent = parent,
+		}, { BackgroundColor3 = "Surface" })
+		new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = f })
+		return f
+	end
+
+	local band = disc(hub, RADIUS * 2)
+	band.BackgroundTransparency = 0.6
+	stroke(band, "Stroke")
+	local needle = new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(RADIUS - 40 - DEAD, 3),
+		BorderSizePixel = 0,
+		Visible = false,
+		Parent = hub,
+	}, { BackgroundColor3 = "Accent" })
+
+	local center = disc(hub, DEAD * 2 + 28)
+	stroke(center, "Stroke")
+	local title = label(center, "", {
+		Position = UDim2.new(0, 6, 0.5, -24),
+		Size = UDim2.new(1, -12, 0, 32),
+		Font = FONT_BOLD,
+		TextSize = 13,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Center,
+	})
+	local state = label(center, "release to cancel", {
+		Position = UDim2.new(0, 4, 0.5, 12),
+		Size = UDim2.new(1, -8, 0, 14),
+		TextSize = 11,
+		TextXAlignment = Enum.TextXAlignment.Center,
+	}, "SubText")
+
+	local count = #items
+	local function paint()
+		local t = TH()
+		for i, slot in ipairs(wheel.Slots) do
+			local on = items[i].Obj:Get()
+			local aimed = wheel.Aim == i
+			slot.Frame.BackgroundColor3 = on and t.Accent or (aimed and t.Hover or t.Surface)
+			slot.Edge.Color = aimed and t.Text or (on and t.Accent or t.Stroke)
+			slot.Edge.Thickness = aimed and 3 or 1
+			slot.Text.TextColor3 = on and t.OnAccent or t.Text
+			if slot.Icon then
+				slot.Icon.ImageColor3 = on and t.OnAccent or t.Text
+			end
+			tween(slot.Scale, 0.12, { Scale = aimed and 1.18 or 1 })
+		end
+		local entry = wheel.Aim and items[wheel.Aim]
+		title.Text = entry and entry.Name or "Quick wheel"
+		state.Text = entry and (entry.Obj:Get() and "ON  >  turn off" or "OFF  >  turn on") or "release to cancel"
+		needle.Visible = entry ~= nil
+		if entry then
+			local angle = (wheel.Aim - 1) / count * math.pi * 2 - math.pi / 2
+			local reach = DEAD + 14 + (RADIUS - 40 - DEAD) / 2
+			needle.Position = UDim2.new(0.5, math.cos(angle) * reach, 0.5, math.sin(angle) * reach)
+			needle.Rotation = math.deg(angle)
+		end
+	end
+
+	for i, entry in ipairs(items) do
+		local angle = (i - 1) / count * math.pi * 2 - math.pi / 2
+		local f = disc(hub, 66, math.cos(angle) * RADIUS, math.sin(angle) * RADIUS)
+		f.Name = "Slot"
+		local edge = new("UIStroke", { Parent = f })
+		local icon = entry.Icon and iconImage(f, entry.Icon, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(28, 28),
+		})
+		local text = label(f, icon and "" or plain(entry.Name), {
+			Position = UDim2.fromOffset(4, 4),
+			Size = UDim2.new(1, -8, 1, -8),
+			Font = FONT_BOLD,
+			TextSize = 11,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		})
+		wheel.Slots[i] = { Frame = f, Edge = edge, Icon = icon, Text = text, Scale = new("UIScale", { Parent = f }) }
+	end
+
+	-- screen position of the pointer against the middle of the screen
+	function wheel.Point(x, y)
+		local size = gui.AbsoluteSize
+		local zoom = math.max(fit, 0.1)
+		local aim = sector((x - size.X / 2) / zoom, (y - size.Y / 2) / zoom, count)
+		if aim ~= wheel.Aim then
+			wheel.Aim = aim
+			if aim then
+				Lib:PlaySound("Click")
+			end
+			paint()
+		end
+	end
+
+	if not self._lite then
+		wheel.Blur = new("BlurEffect", { Name = "ZenWareUI_WheelBlur", Size = 0, Parent = game:GetService("Lighting") })
+		tween(wheel.Blur, 0.2, { Size = 12 })
+	end
+	paint()
+	return wheel
+end
+
+-- apply = true switches the aimed slot
+function Window:CloseWheel(apply)
+	local wheel = self._wheel
+	if not wheel then
+		return
+	end
+	self._wheel = nil
+	if wheel.Blur then
+		wheel.Blur:Destroy()
+	end
+	wheel.Gui:Destroy()
+	local entry = apply and wheel.Aim and wheel.Items[wheel.Aim]
+	if entry then
+		entry.Obj:Set(not entry.Obj:Get())
+	end
+end
+
+-- input positions leave out the top bar; the wheel covers it
+local function screenPoint(input)
+	local inset = game:GetService("GuiService"):GetGuiInset()
+	return input.Position.X, input.Position.Y + inset.Y
+end
+
+function Window:SetQuickWheel(on, key)
+	self.WheelEnabled = on == true
+	self.WheelKey = key or self.WheelKey or Enum.KeyCode.Q
+	if not self.WheelEnabled then
+		self:CloseWheel(false)
+	end
+	if self.WheelEnabled and not self._wheelWired then
+		self._wheelWired = true
+		self:_conn(UserInputService.InputBegan, function(input, processed)
+			if not processed and input.KeyCode == self.WheelKey then
+				self:OpenWheel()
+			end
+		end)
+		self:_conn(UserInputService.InputEnded, function(input)
+			if input.KeyCode == self.WheelKey and self._wheel and not self._wheel.Held then
+				self:CloseWheel(true)
+			end
+		end)
+		self:_conn(UserInputService.InputChanged, function(input)
+			local wheel = self._wheel
+			local kind = input.UserInputType
+			if wheel and (kind == Enum.UserInputType.MouseMovement or kind == Enum.UserInputType.Touch) then
+				wheel.Point(screenPoint(input))
+			end
+		end)
+	end
+	if TOUCH and self.WheelEnabled and not (X.wheelButton and X.wheelButton.Parent) then
+		local gui = makeGui("WheelButton", 95)
+		local b = new("TextButton", {
+			Name = "WheelButton",
+			Text = "",
+			AutoButtonColor = false,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(1, -52, 0.55, 0),
+			Size = UDim2.fromOffset(52, 52),
+			BorderSizePixel = 0,
+			Parent = gui,
+		}, { BackgroundColor3 = "Surface" })
+		new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = b })
+		stroke(b, "Accent")
+		local icon = iconImage(b, "zap", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(24, 24),
+		})
+		bind(icon, "ImageColor3", "Accent")
+		X.wheelButton = b
+		X.placeWidget("Wheel button", b)
+		-- press, slide toward a slot, lift. A plain tap cancels.
+		b.InputBegan:Connect(function(input)
+			if not isDown(input) then
+				return
+			end
+			local wheel = self:OpenWheel()
+			if not wheel then
+				return
+			end
+			wheel.Held = true
+			watchPointer(input, function(i)
+				if self._wheel == wheel then
+					wheel.Point(screenPoint(i))
+				end
+			end, function()
+				if self._wheel == wheel then
+					self:CloseWheel(true)
+				end
+			end)
+		end)
+	end
+	if X.wheelButton then
+		X.wheelButton.Visible = self.WheelEnabled
+	end
 end
 
 -- colored text for any name, label or notification.

@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-3.12.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.13.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -346,3 +346,15 @@ Window:SetAutoLite(false)                -- on by default; threshold: ZenWare.Li
 ```
 
 Positions set while arranging are saved with the config. The crosshair stays centered.
+
+## Quick wheel
+
+Hold `Q` (round button on touch), point at a slot, release to switch it. Aim at the center to cancel.
+
+```lua
+local fly = Section:AddToggle({ Name = "Fly" })
+fly:PinToWheel("zap")                       -- icon is optional
+Window:SetQuickWheel(true, Enum.KeyCode.V)  -- or CreateWindow({ WheelKey = ..., QuickWheel = false })
+```
+
+Right click a toggle (PC) to add or remove it. With nothing pinned the first 8 toggles are used. Pins are saved with the config.
