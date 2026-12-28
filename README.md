@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-3.9.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.10.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -310,3 +310,12 @@ local card = ZenWare:TargetHUD()      -- your script feeds it
 card:Set({ Name = plr.DisplayName, UserId = plr.UserId, Health = hum.Health, MaxHealth = hum.MaxHealth, Distance = d })
 card:Hide()
 ```
+
+## Selected player preview
+
+```lua
+local preview = Section:AddPlayerPreview({ Callback = function(player) end })
+ZenWare:SelectPlayer(target)   -- from your targeting code: the preview follows
+```
+
+The list starts on `Auto (nearest)`. Picking a name locks on that player. The model is a copy of the character as it looks in game, or the Roblox avatar when it cannot be copied.

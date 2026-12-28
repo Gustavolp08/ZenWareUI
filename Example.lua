@@ -193,6 +193,9 @@ Look:AddSlider({
 ---------------------------------------------------------------- Player (3D avatar)
 Window:AddCategory("Visuals")
 local Player = Window:AddTab("Player", "user")
+local Selected = Player:AddSection("Selected player")
+Selected:AddPlayerPreview({ Height = 240 })
+
 local Avatar = Player:AddSection("Avatar 3D")
 local view = Avatar:AddAvatar({ Height = 260, AutoRotate = true }) -- local user by default
 Avatar:AddTextbox({

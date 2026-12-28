@@ -34,7 +34,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "3.9.0",
+	Version = "3.10.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -4488,8 +4488,12 @@ function Container:AddAvatar(o)
 		end
 	end
 
-	local function cloneCharacter()
-		local ch = LocalPlayer.Character
+	local function cloneCharacter(userId)
+		local owner = LocalPlayer
+		if userId and userId ~= LocalPlayer.UserId then
+			owner = Players:GetPlayerByUserId(userId)
+		end
+		local ch = owner and owner.Character
 		if not ch or not ch:FindFirstChild("HumanoidRootPart") then
 			return nil
 		end
@@ -4551,8 +4555,8 @@ function Container:AddAvatar(o)
 			local own = userId == LocalPlayer.UserId
 			local m = nil
 			-- optional: clone your in-game character (only if UseCharacter = true)
-			if useCharacter and own then
-				m = cloneCharacter()
+			if useCharacter then
+				m = cloneCharacter(userId) -- what that player is wearing right now
 			end
 			-- default for everyone: build the rig from the Roblox avatar description
 			if not m then
@@ -4560,7 +4564,7 @@ function Container:AddAvatar(o)
 			end
 			-- last resort for yourself: the in-game character
 			if not m and own then
-				m = cloneCharacter()
+				m = cloneCharacter(userId)
 			end
 			if my ~= token or not r.Parent then
 				if m then
@@ -7630,6 +7634,8 @@ function X.removeExtras()
 	end
 	X.soundCache = nil
 	X.cross, X.preview, X.target = nil, nil, nil
+	X.selectionListeners = {}
+	Lib.SelectedPlayer = nil
 	Lib.Crosshair.Enabled = false
 	Lib.Gradient, Lib.GradientMode = nil, nil
 	if X.gradientConn then
@@ -8317,6 +8323,186 @@ function Lib:TargetHUD()
 	end
 	X.target = hud
 	return hud
+end
+
+---------------------------------------------------------------------------
+-- SELECTED PLAYER: one selection shared by the menu and the calling script
+---------------------------------------------------------------------------
+X.selectionListeners = {}
+
+-- call it from your own targeting code, or let the preview pick
+function Lib:SelectPlayer(player)
+	if player == Lib.SelectedPlayer then
+		return
+	end
+	Lib.SelectedPlayer = player
+	for _, listener in ipairs(X.selectionListeners) do
+		if listener.Window.Gui and listener.Window.Gui.Parent then
+			safe(listener.Fn, player)
+		end
+	end
+end
+
+local function rootOf(player)
+	local ch = player and player.Character
+	return ch and ch:FindFirstChild("HumanoidRootPart")
+end
+
+local function studsTo(player)
+	local mine, theirs = rootOf(LocalPlayer), rootOf(player)
+	if mine and theirs then
+		return (mine.Position - theirs.Position).Magnitude
+	end
+	return nil
+end
+
+function X.nearest()
+	local best, bestDistance = nil, math.huge
+	for _, player in ipairs(Players:GetPlayers()) do
+		local d = player ~= LocalPlayer and studsTo(player)
+		if d and d < bestDistance then
+			best, bestDistance = player, d
+		end
+	end
+	return best
+end
+
+-- 3D preview that follows the selected player, with a list to choose from.
+-- o = { Height, Callback(player), Auto = true (start on "Auto (nearest)") }
+function Container:AddPlayerPreview(o)
+	o = o or {}
+	local AUTO = "Auto (nearest)"
+	local win, tab = self.Window, self.Tab
+	local byLabel = {}
+	local auto = o.Auto ~= false
+	local picker
+
+	local function labelOf(player)
+		return player.DisplayName .. "  (@" .. player.Name .. ")"
+	end
+	local function options(leaving)
+		byLabel = {}
+		local list = {}
+		for _, player in ipairs(Players:GetPlayers()) do
+			if player ~= LocalPlayer and player ~= leaving then
+				local text = labelOf(player)
+				byLabel[text] = player
+				table.insert(list, text)
+			end
+		end
+		table.sort(list)
+		table.insert(list, 1, AUTO)
+		return list
+	end
+
+	local view = self:AddAvatar({ Height = o.Height or 240, UseCharacter = true, AutoRotate = o.AutoRotate })
+	local info = self:AddLabel("")
+	picker = self:AddDropdown({
+		NoSave = true,
+		Name = "Player",
+		Options = options(),
+		Default = auto and AUTO or nil,
+		Callback = function(v)
+			auto = v == AUTO
+			if auto then
+				Lib:SelectPlayer(X.nearest())
+			elseif byLabel[v] then
+				Lib:SelectPlayer(byLabel[v])
+			end
+		end,
+	})
+
+	local function describe()
+		local player = Lib.SelectedPlayer
+		if not player then
+			info:Set("No player selected")
+			return
+		end
+		local parts = { player.DisplayName }
+		local ch = player.Character
+		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+		if hum then
+			table.insert(parts, string.format("%.0f hp", hum.Health))
+		end
+		local d = studsTo(player)
+		if d then
+			table.insert(parts, string.format("%.0f studs", d))
+		end
+		if player.Team then
+			table.insert(parts, player.Team.Name)
+		end
+		info:Set(table.concat(parts, "  |  "))
+	end
+
+	local function show(player)
+		if player then
+			view:SetUser(player.UserId)
+		end
+		describe()
+		safe(o.Callback, player)
+	end
+	table.insert(X.selectionListeners, {
+		Window = win,
+		Fn = function(player)
+			-- chosen by the script: the list follows and stops auto picking
+			if player and picker:Get() ~= AUTO then
+				picker:Set(labelOf(player), true)
+			end
+			show(player)
+		end,
+	})
+
+	win:_conn(Players.PlayerAdded, function()
+		picker:Refresh(options())
+	end)
+	win:_conn(Players.PlayerRemoving, function(player)
+		picker:Refresh(options(player))
+		if Lib.SelectedPlayer == player then
+			Lib:SelectPlayer(nil)
+		end
+	end)
+	-- someone who respawns gets a fresh preview
+	local lastCharacter, clock = nil, 0
+	win:_conn(RunService.Heartbeat, function(dt)
+		clock = clock + dt
+		if clock < 0.5 or not (win.Open and tab.Active) then
+			return
+		end
+		clock = 0
+		if auto then
+			Lib:SelectPlayer(X.nearest())
+		end
+		local player = Lib.SelectedPlayer
+		local character = player and player.Character
+		if character and lastCharacter and lastCharacter.Player == player and lastCharacter.Model ~= character then
+			view:SetUser(player.UserId)
+		end
+		lastCharacter = character and { Player = player, Model = character } or nil
+		describe()
+	end)
+
+	if Lib.SelectedPlayer then
+		show(Lib.SelectedPlayer)
+	else
+		describe()
+		if auto then
+			Lib:SelectPlayer(X.nearest())
+		end
+	end
+
+	return {
+		View = view,
+		Set = function(_, player)
+			auto = false
+			if player then
+				picker:Set(labelOf(player), true)
+			end
+			Lib:SelectPlayer(player)
+		end,
+		Get = function()
+			return Lib.SelectedPlayer
+		end,
+	}
 end
 
 -- colored text for any name, label or notification.
