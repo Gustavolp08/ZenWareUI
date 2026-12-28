@@ -34,7 +34,7 @@ loader:Finish("ready")
 local Window = ZenWare:CreateWindow({
 	Title = "ZenWare V2",
 	SubTitle = "example",
-	Theme = "Zen", -- "Zen" | "Midnight" | "Lime" | "Violet" | "Dark+" | "White" | "Demon" | "Gatinho"
+	Theme = "Zen", -- "Zen" | "Midnight" | "Lime" | "Violet" | "Dark+" | "White" | "Demon" | "Gatinho" | "DeepSeek" | "Claude"
 	ToggleKey = Enum.KeyCode.RightShift,
 	-- Accent = Color3.fromRGB(0, 200, 120), -- optional: custom main color
 	-- Background = 123456789,              -- optional: decal or image id behind the menu
@@ -138,7 +138,7 @@ local accentPicker
 Look:AddDropdown({
 	NoSave = true,
 	Name = "Theme",
-	Options = ZenWare.ThemeOrder, -- Zen | Midnight | Lime | Violet | Dark+ | White | Demon | Gatinho
+	Options = ZenWare.ThemeOrder, -- Zen | Midnight | Lime | Violet | Dark+ | White | Demon | Gatinho | DeepSeek | Claude
 	Default = ZenWare.CurrentTheme,
 	Callback = function(name)
 		ZenWare:SetTheme(name)

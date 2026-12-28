@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-3.4.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.5.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -17,7 +17,7 @@ UI library for Roblox (Luau), for PC and mobile.
 - Loading sound (`Sound = id`) and optional seasonal effects (`Effect = "fireworks" | "winter" | "valentine"`, off by default)
 - Two-column sections, sidebar categories, element search
 - Touch support: bottom tabs on narrow screens, swipes scroll without moving sliders, on-screen keybind buttons, floating open button
-- Themes: `Zen` (default), `Midnight`, `Lime`, `Violet`, `Dark+`, `White`, `Demon`, `Gatinho`, plus custom themes and accent color
+- Themes: `Zen` (default), `Midnight`, `Lime`, `Violet`, `Dark+`, `White`, `Demon`, `Gatinho`, `DeepSeek`, `Claude`, plus custom themes and accent color
 - Theme-colored notifications that follow rainbow mode, tab icons, animated search, watermark (FPS / ping), live graphs, 3D avatar viewer, ready-made settings tab
 
 ## Install
@@ -251,3 +251,11 @@ Raw Roblox rich text works too (`<b>`, `<i>`, `<u>`, `<s>`, `<font>`). Tags are 
 ## Kitten theme
 
 `Theme = "Gatinho"`, `ZenWare:SetTheme("Gatinho")` or the Theme dropdown. Adds three whiskers on each side of the window and cats falling behind the content. Both stop when another theme is selected. A custom theme gets them with `Kitten = true`.
+
+## Brand themes
+
+`DeepSeek` and `Claude` put their logo in the header, watermark, floating button and faintly behind the content. Any custom theme gets the same with `Logo = "assetId"`:
+
+```lua
+ZenWare:RegisterTheme("MyTheme", { Accent = Color3.fromRGB(0, 200, 160), Logo = "123456" })
+```

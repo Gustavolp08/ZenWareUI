@@ -34,7 +34,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "3.4.0",
+	Version = "3.5.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -181,8 +181,42 @@ Lib.Themes = {
 		Warning = rgb(255, 190, 110),
 		Error = rgb(255, 105, 120),
 	},
+	-- navy with the DeepSeek blue
+	DeepSeek = {
+		Logo = "115909071639236",
+		Background = rgb(11, 14, 24),
+		Surface = rgb(16, 20, 34),
+		SurfaceAlt = rgb(23, 29, 48),
+		Hover = rgb(32, 40, 66),
+		Stroke = rgb(42, 52, 86),
+		Accent = rgb(77, 107, 254),
+		AccentDark = rgb(36, 52, 130),
+		Text = rgb(232, 237, 255),
+		SubText = rgb(138, 150, 188),
+		OnAccent = rgb(255, 255, 255),
+		Success = rgb(80, 210, 150),
+		Warning = rgb(240, 190, 80),
+		Error = rgb(240, 90, 100),
+	},
+	-- warm charcoal with terracotta
+	Claude = {
+		Logo = "110636619237001",
+		Background = rgb(31, 30, 29),
+		Surface = rgb(38, 38, 36),
+		SurfaceAlt = rgb(48, 48, 45),
+		Hover = rgb(60, 59, 55),
+		Stroke = rgb(76, 73, 68),
+		Accent = rgb(217, 119, 87),
+		AccentDark = rgb(122, 66, 48),
+		Text = rgb(245, 244, 238),
+		SubText = rgb(170, 166, 156),
+		OnAccent = rgb(36, 18, 10),
+		Success = rgb(138, 190, 140),
+		Warning = rgb(232, 176, 96),
+		Error = rgb(224, 100, 96),
+	},
 }
-Lib.ThemeOrder = { "Zen", "Midnight", "Lime", "Violet", "Dark+", "White", "Demon", "Gatinho" }
+Lib.ThemeOrder = { "Zen", "Midnight", "Lime", "Violet", "Dark+", "White", "Demon", "Gatinho", "DeepSeek", "Claude" }
 
 local function TH()
 	return Lib.Active
@@ -773,7 +807,7 @@ local function assetImage(id)
 end
 
 -- the logo, or the first letter of the name while there is no id
-local function logoSlot(parent, id, name, props)
+local function baseLogo(parent, id, name, props)
 	local image = assetImage(id or Lib.Logo)
 	props.BackgroundTransparency = 1
 	props.Parent = parent
@@ -786,6 +820,35 @@ local function logoSlot(parent, id, name, props)
 	props.Font = FONT_BOLD
 	props.TextScaled = true
 	return new("TextLabel", props, { TextColor3 = "Accent" })
+end
+
+-- rbxthumb shows decal and image ids alike, with no web call that could stall
+function X.themeArt()
+	local id = Lib.Themes[Lib.CurrentTheme].Logo
+	return id and ("rbxthumb://type=Asset&id=" .. id .. "&w=420&h=420") or nil
+end
+
+-- the logo spot: a theme with a Logo takes it over while selected
+local function logoSlot(parent, id, name, props)
+	local own = baseLogo(parent, id, name, props)
+	local art = new("ImageLabel", {
+		Name = "ThemeLogo",
+		AnchorPoint = own.AnchorPoint,
+		Position = own.Position,
+		Size = own.Size,
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Fit,
+		Visible = false,
+		Parent = parent,
+	})
+	corner(art, 6)
+	hook(art, function()
+		local image = X.themeArt()
+		art.Image = image or ""
+		art.Visible = image ~= nil
+		own.Visible = image == nil
+	end)
+	return own
 end
 
 -- built-in icons: name -> { sheet, x, y }, each cell is 24x24
@@ -2819,10 +2882,34 @@ function X.resolveImage(value)
 	return thumb, "thumbnail" -- type unknown: the thumbnail works for both
 end
 
+function X.backdrop(win, main)
+	local art = new("ImageLabel", {
+		Name = "ThemeBackdrop",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.62, 0.56),
+		Size = UDim2.fromScale(0.62, 0.62),
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Fit,
+		ImageTransparency = 0.6,
+		Visible = false,
+		ZIndex = 1,
+		Parent = main,
+	})
+	hook(art, function()
+		local image = X.themeArt()
+		art.Image = image or ""
+		art.Visible = image ~= nil
+		win._brandArt = image ~= nil
+		X.paintPanels(win)
+	end)
+end
+
 function X.paintPanels(win)
 	local seeThrough = win.Look.Image ~= "" and (1 - win.Look.Panels) or 0
 	if win._kitten then
 		seeThrough = math.max(seeThrough, 0.4) -- the falling cats show through
+	elseif win._brandArt then
+		seeThrough = math.max(seeThrough, 0.3) -- the theme logo shows through
 	end
 	for i = #win._panels, 1, -1 do
 		local panel = win._panels[i]
@@ -6290,6 +6377,7 @@ function Lib:CreateWindow(o)
 	win:_relayout()
 	win._clip = clip
 	X.kitten(win, main)
+	X.backdrop(win, main)
 	win:_unfold()
 
 	-- rotation / resize
