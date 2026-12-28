@@ -15,32 +15,37 @@ local EFEITO = nil -- "fireworks" | "winter" | "valentine"
 
 ZenWare.Logo = LOGO_ID
 
--- loading screen: call Set() between your real loading steps.
--- The task.wait() lines only exist so you can see it in this example.
+-- loading screen with real steps: put your own work inside each function.
+-- The task.wait() line only exists so you can see it in this example.
 local loader = ZenWare:CreateLoader({
 	Title = "ZenWare",
 	VersionTag = "V2",
-	-- Subtitle = "Boas festas e um feliz 2027!",
 	Message = "thanks for the support, boss",
 	Sound = LOADING_SOUND_ID,
 	Effect = EFEITO,
 })
-loader:Set(0.3, "loading modules...")
-task.wait(1.2)
-loader:Set(0.7, "building interface...")
-task.wait(1.2)
-loader:Finish("ready")
-
-local Window = ZenWare:CreateWindow({
-	Title = "ZenWare V2",
-	SubTitle = "example",
-	Theme = "Zen", -- "Zen" | "Midnight" | "Lime" | "Violet" | "Dark+" | "White" | "Demon" | "Gatinho" | "DeepSeek" | "Claude"
-	ToggleKey = Enum.KeyCode.RightShift,
-	-- Accent = Color3.fromRGB(0, 200, 120), -- optional: custom main color
-	-- Background = 123456789,              -- optional: decal or image id behind the menu
-	-- Effect = "winter",                   -- optional: effect when the menu opens
-	-- Rainbow = true,                       -- optional: animated rainbow top bar
+local Window
+local loaded = loader:Run({
+	{ "loading modules...", function()
+		task.wait(0.5)
+	end },
+	{ "building interface...", function()
+		Window = ZenWare:CreateWindow({
+			Hidden = true, -- the loader reveals it
+			Title = "ZenWare V2",
+			SubTitle = "example",
+			Theme = "Zen", -- "Zen" | "Midnight" | "Lime" | "Violet" | "Dark+" | "White" | "Demon" | "Gatinho" | "DeepSeek" | "Claude"
+			ToggleKey = Enum.KeyCode.RightShift,
+			-- Accent = Color3.fromRGB(0, 200, 120), -- optional: custom main color
+			-- Background = 123456789,              -- optional: decal or image id behind the menu
+			-- Effect = "winter",                   -- optional: effect when the menu opens
+			-- Rainbow = true,                       -- optional: animated rainbow top bar
+		})
+	end },
 })
+if not loaded then
+	return
+end
 
 ---------------------------------------------------------------- Main
 Window:AddCategory("General")
@@ -263,3 +268,5 @@ ZenWare:Notify({
 		or "Loaded. Press RightShift to show/hide the menu.",
 	Type = "Success",
 })
+
+loader:Finish("ready", Window) -- the card turns into the menu

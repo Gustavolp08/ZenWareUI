@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-3.10.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.11.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -319,3 +319,17 @@ ZenWare:SelectPlayer(target)   -- from your targeting code: the preview follows
 ```
 
 The list starts on `Auto (nearest)`. Picking a name locks on that player. The model is a copy of the character as it looks in game, or the Roblox avatar when it cannot be copied.
+
+## Loading screen 2.0
+
+```lua
+local loader = ZenWare:CreateLoader({ Title = "ZenWare" })
+local Window
+if not loader:Run({
+	{ "finding the game", function() assert(workspace:FindFirstChild("Map"), "map not found") end },
+	{ "building the menu", function() Window = ZenWare:CreateWindow({ Hidden = true }) end },
+}) then return end
+loader:Finish("ready", Window)
+```
+
+The line around the card advances only when a step ends. A failed step shows Retry / Close. The full animation plays on the first run; later runs are short, and a click skips it. Colors and logo come from the theme of the auto loaded config.
