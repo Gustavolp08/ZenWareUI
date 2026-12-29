@@ -34,7 +34,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "3.15.0",
+	Version = "3.16.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -1135,7 +1135,7 @@ function Lib:CreateWatermark(o)
 		local th = TH()
 		local sep = string.format('<font color="#%s">  |  </font>', th.SubText:ToHex())
 		local parts = { string.format('<font color="#%s"><b>%s</b></font>', th.Accent:ToHex(), opts.Title) }
-		if opts.ShowUser then
+		if opts.ShowUser and not Lib.Streamer then
 			table.insert(parts, opts.UseDisplayName and LocalPlayer.DisplayName or LocalPlayer.Name)
 		end
 		if opts.ShowFPS then
@@ -1604,6 +1604,17 @@ X.SEASONS = {
 	winter = { glyphs = { 0x2744 }, big = 16, flakes = 44 },
 }
 
+function X.savedStreamer(folder)
+	local place = X.folder({ ConfigFolder = folder })
+	local auto = X.clean(X.read(place .. "/autoload.txt"))
+	local raw = auto ~= "" and X.read(place .. "/" .. auto .. ".json")
+	if not raw then
+		return false
+	end
+	local ok, data = pcall(HttpService.JSONDecode, HttpService, raw)
+	return ok and type(data) == "table" and type(data.ui) == "table" and data.ui.streamer == true
+end
+
 function X.savedTheme(folder)
 	local place = X.folder({ ConfigFolder = folder })
 	local auto = X.clean(X.read(place .. "/autoload.txt"))
@@ -1893,7 +1904,9 @@ function Lib:CreateLoader(o)
 		Parent = content,
 	}), "ImageTransparency")
 	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = face })
-	text(74, 114, CARD_W - 98, 18, (seen and "welcome back, " or "welcome, ") .. LocalPlayer.DisplayName, 15, ink, FONT_BOLD)
+	local private = Lib.Streamer or X.savedStreamer(folder)
+	local greet = (seen and "welcome back" or "welcome") .. (private and "" or (", " .. LocalPlayer.DisplayName))
+	text(74, 114, CARD_W - 98, 18, greet, 15, ink, FONT_BOLD)
 	local version = "v" .. tostring(o.Version or Lib.Version)
 	local place = text(74, 133, CARD_W - 98, 16, o.Game and (o.Game .. "   " .. version) or version, 12, dim)
 	task.spawn(function()
@@ -4907,6 +4920,21 @@ function Container:AddAvatar(o)
 		TextSize = 10,
 	}, "SubText")
 
+	local caption = ""
+	local function privacy(on)
+		if on then
+			vp.Visible = false
+			nameLbl.Text = ""
+			status.Visible = true
+			status.Text = "hidden in streamer mode"
+		elseif status.Text == "hidden in streamer mode" then
+			status.Visible = caption == ""
+			status.Text = "loading avatar..."
+			vp.Visible = caption ~= ""
+			nameLbl.Text = caption
+		end
+	end
+
 	local model, accessories = nil, {}
 	local center, size = Vector3.new(), Vector3.new(4, 6, 2)
 	local yaw, dist, zoom = math.pi, 10, 1
@@ -4983,6 +5011,7 @@ function Container:AddAvatar(o)
 		status.Visible = true
 		status.Text = "loading avatar..."
 		nameLbl.Text = ""
+		caption = ""
 		vp.Visible = false
 		clearModel()
 		task.spawn(function()
@@ -4999,7 +5028,6 @@ function Container:AddAvatar(o)
 				end
 				return
 			end
-			local caption
 			if userId == LocalPlayer.UserId then
 				caption = LocalPlayer.DisplayName .. "  (@" .. LocalPlayer.Name .. ")"
 			else
@@ -5092,9 +5120,13 @@ function Container:AddAvatar(o)
 			vp.Visible = true
 			nameLbl.Text = caption
 			placeCamera()
+			if Lib.Streamer then
+				privacy(true)
+			end
 		end)
 	end
 	load(o.Username or LocalPlayer.UserId)
+	X.onStream(r, privacy)
 
 	-- interaction: drag to rotate, scroll or pinch to zoom
 	local hover, dragging = false, false
@@ -5877,7 +5909,11 @@ function Window:Toggle(state)
 	if state then
 		self.Main.Visible = true
 		self:_unfold()
+		task.delay(0.9, function()
+			self:_maybeTour()
+		end)
 	else
+		self:EndTour()
 		self:_fold()
 	end
 end
@@ -5894,6 +5930,9 @@ function Window:Reveal()
 	self.Scale.Scale = self._targetScale()
 	self.Main.Visible = true
 	self:_applyBlur()
+	task.delay(0.8, function()
+		self:_maybeTour()
+	end)
 end
 
 -- open: a gold line stretches sideways, then unrolls downward
@@ -5947,6 +5986,7 @@ function Window:Notify(o)
 end
 
 function Window:Destroy()
+	self:EndTour()
 	X.hideTip()
 	self:CloseWheel(false)
 	self:ClosePopup()
@@ -6128,6 +6168,7 @@ function Window:_saveConfig(name)
 		crosshair = X.packCrosshair(),
 		autoLite = self.AutoLite ~= false,
 		wheel = self.WheelEnabled == true,
+		streamer = Lib.Streamer == true,
 		wheelKey = self.WheelKey and self.WheelKey.Name or "Q",
 		wheelPins = self.WheelPins or {},
 		layout = X.layout or {},
@@ -6297,6 +6338,9 @@ function Window:LoadConfig(name)
 		end
 		if type(ui.autoLite) == "boolean" then
 			self:SetAutoLite(ui.autoLite)
+		end
+		if type(ui.streamer) == "boolean" then
+			Lib:SetStreamer(ui.streamer)
 		end
 		if type(ui.wheel) == "boolean" then
 			self:SetQuickWheel(ui.wheel, ui.wheelKey and Enum.KeyCode[ui.wheelKey])
@@ -6859,6 +6903,23 @@ function Window:AddSettingsTab()
 		end,
 	})
 
+	local streamer = ui:AddToggle({
+		NoSave = true,
+		Name = "Streamer mode",
+		Tooltip = "Hides names and avatars in the menu, watermark and target card.",
+		Default = Lib.Streamer == true,
+		Callback = function(v)
+			Lib:SetStreamer(v)
+		end,
+	})
+	self._settingsTab = tab
+	ui:AddButton({
+		Name = "Replay the tour",
+		Callback = function()
+			self:StartTour()
+		end,
+	})
+
 	-- THEME EDITOR: live colors, saved as a new theme
 	local editor = tab:AddSection("Theme editor", "Right")
 	local parts = {
@@ -6998,6 +7059,7 @@ function Window:AddSettingsTab()
 	self._syncSettings = function()
 		lite:Set(self.AutoLite ~= false, true)
 		wheelOn:Set(self.WheelEnabled == true, true)
+		streamer:Set(Lib.Streamer == true, true)
 		wheelKey:Set(self.WheelKey and self.WheelKey.Name or "Q", true)
 		showLook()
 		compact:Set(self.Compact == true, true)
@@ -7339,7 +7401,7 @@ function Lib:CreateWindow(o)
 	}, { BackgroundColor3 = "SurfaceAlt" })
 	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = face })
 	stroke(face, "Accent")
-	label(card, LocalPlayer.DisplayName, {
+	local myName = label(card, LocalPlayer.DisplayName, {
 		Size = UDim2.new(1, -46, 0, 14),
 		Position = UDim2.fromOffset(42, 10),
 		TextSize = 12,
@@ -7376,13 +7438,19 @@ function Lib:CreateWindow(o)
 		TextSize = 11,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, "SubText")
-	label(foot, "@" .. LocalPlayer.Name, {
+	local myTag = label(foot, "@" .. LocalPlayer.Name, {
 		Size = UDim2.new(0.5, -10, 1, 0),
 		Position = UDim2.new(0.5, 2, 0, 0),
 		TextXAlignment = Enum.TextXAlignment.Right,
 		TextSize = 11,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, "SubText")
+
+	X.onStream(face, function(on)
+		myName.Text = on and "Hidden" or LocalPlayer.DisplayName
+		myTag.Text = on and "" or ("@" .. LocalPlayer.Name)
+		face.ImageTransparency = on and 1 or 0
+	end)
 
 	win.TabList = tabList
 	win._brand = brandName
@@ -7620,6 +7688,12 @@ function Lib:CreateWindow(o)
 	end
 	if o.Compact then
 		win:SetCompact(true)
+	end
+	win.TourEnabled = o.Tour ~= false
+	if not o.Hidden then
+		task.delay(1.4, function()
+			win:_maybeTour()
+		end)
 	end
 	if o.Hidden then
 		win.Open = false -- a loader reveals it (the toggle key works too)
@@ -8205,6 +8279,8 @@ function X.removeExtras()
 	X.selectionListeners = {}
 	Lib.SelectedPlayer = nil
 	X.wheelButton = nil
+	X.streamUpdates = {}
+	Lib._toured = nil
 	if X.arrange then
 		X.arrange.Gui:Destroy()
 		X.arrange = nil
@@ -8861,12 +8937,14 @@ function Lib:TargetHUD()
 	local hud = { Gui = gui, Card = card }
 	local shownId = nil
 	-- data = { Name, UserId, Health, MaxHealth, Distance }
+	local last = nil
 	function hud:Set(data)
 		if not data then
 			return self:Hide()
 		end
+		last = data
 		card.Visible = true
-		who.Text = tostring(data.Name or "?")
+		who.Text = Lib.Streamer and "Player" or tostring(data.Name or "?")
 		local max = math.max(tonumber(data.MaxHealth) or 100, 1)
 		local health = math.clamp(tonumber(data.Health) or 0, 0, max)
 		local text = string.format("%d / %d hp", math.floor(health + 0.5), math.floor(max + 0.5))
@@ -8877,8 +8955,9 @@ function Lib:TargetHUD()
 		local part = health / max
 		bar.BackgroundColor3 = TH().Error:Lerp(TH().Success, part)
 		tween(bar, 0.2, { Size = UDim2.fromScale(part, 1) })
-		if data.UserId ~= shownId then
-			shownId = data.UserId
+		local userId = not Lib.Streamer and data.UserId or nil
+		if userId ~= shownId then
+			shownId = userId
 			face.Image = ""
 			if shownId then
 				local wanted = shownId
@@ -8896,6 +8975,11 @@ function Lib:TargetHUD()
 	function hud:Hide()
 		card.Visible = false
 	end
+	X.onStream(card, function()
+		if card.Visible and last then
+			hud:Set(last)
+		end
+	end)
 	X.target = hud
 	return hud
 end
@@ -8953,6 +9037,9 @@ function Container:AddPlayerPreview(o)
 	local picker
 
 	local function labelOf(player)
+		if Lib.Streamer then
+			return Lib:Alias(player)
+		end
 		return player.DisplayName .. "  (@" .. player.Name .. ")"
 	end
 	local function options(leaving)
@@ -8993,7 +9080,7 @@ function Container:AddPlayerPreview(o)
 			info:Set("No player selected")
 			return
 		end
-		local parts = { player.DisplayName }
+		local parts = { Lib:Alias(player) }
 		local ch = player.Character
 		local hum = ch and ch:FindFirstChildOfClass("Humanoid")
 		if hum then
@@ -9027,6 +9114,13 @@ function Container:AddPlayerPreview(o)
 		end,
 	})
 
+	X.onStream(view.Frame or self.Frame, function()
+		picker:Refresh(options())
+		if not auto and Lib.SelectedPlayer then
+			picker:Set(labelOf(Lib.SelectedPlayer), true)
+		end
+		describe()
+	end)
 	win:_conn(Players.PlayerAdded, function()
 		picker:Refresh(options())
 	end)
@@ -9828,6 +9922,228 @@ function Window:SetQuickWheel(on, key)
 	if X.wheelButton then
 		X.wheelButton.Visible = self.WheelEnabled
 	end
+end
+
+---------------------------------------------------------------------------
+-- STREAMER MODE: hides names and avatars drawn by the library
+--   ZenWare:SetStreamer(true)
+--   ZenWare:Alias(player)  -- "Player 2" while on, DisplayName while off
+---------------------------------------------------------------------------
+X.streamUpdates, X.aliases, X.aliasCount = {}, {}, 0
+
+-- fn(on) runs now if the mode is on, and on every change while inst exists
+function X.onStream(inst, fn)
+	table.insert(X.streamUpdates, { Inst = inst, Fn = fn })
+	if Lib.Streamer then
+		fn(true)
+	end
+end
+
+function Lib:Alias(player)
+	if not Lib.Streamer then
+		return player.DisplayName
+	end
+	local n = X.aliases[player.UserId]
+	if not n then
+		X.aliasCount = X.aliasCount + 1
+		n = X.aliasCount
+		X.aliases[player.UserId] = n
+	end
+	return "Player " .. n
+end
+
+function Lib:SetStreamer(on)
+	on = on == true
+	if on == (Lib.Streamer == true) then
+		return
+	end
+	Lib.Streamer = on
+	for _, item in ipairs(X.streamUpdates) do
+		if item.Inst.Parent then
+			safe(item.Fn, on)
+		end
+	end
+end
+
+---------------------------------------------------------------------------
+-- FIRST RUN TOUR: three steps, shown once per ConfigFolder
+--   CreateWindow({ Tour = false }) turns it off; Window:StartTour() replays
+---------------------------------------------------------------------------
+function Window:_maybeTour()
+	if self._tourChecked or not self.TourEnabled or not self.Open then
+		return
+	end
+	if not (self.Gui and self.Gui.Parent) then
+		return
+	end
+	self._tourChecked = true
+	local mark = X.folder(self) .. "/tourseen.txt"
+	if Lib._toured or X.read(mark) then
+		return
+	end
+	Lib._toured = true
+	X.ensure(X.folder(self))
+	X.write(mark, "1")
+	self:StartTour()
+end
+
+function Window:EndTour()
+	local tour = self._tour
+	if tour then
+		self._tour = nil
+		tour.Gui:Destroy()
+	end
+end
+
+function Window:StartTour()
+	self:EndTour()
+	if not self.Open then
+		return
+	end
+	local steps = {
+		{
+			Title = "Search",
+			Text = "Type the name of any option. It looks through every tab and takes you there.",
+			Target = function()
+				return self.Search
+			end,
+		},
+		{
+			Title = "Quick wheel",
+			Text = TOUCH and "Press the round button, slide to a feature and lift your finger."
+				or ("Hold " .. (self.WheelKey and self.WheelKey.Name or "Q") .. ", point and release. Right click a toggle to put it there."),
+			Target = function()
+				return TOUCH and X.wheelButton or nil
+			end,
+		},
+		{
+			Title = "Configs",
+			Text = self._settingsTab and "Save your setup here and turn on auto load to keep it."
+				or "Save your setup and load it next time.",
+			Target = function()
+				return self._settingsTab and self._settingsTab.Button
+			end,
+		},
+	}
+	if self.WheelEnabled ~= true then
+		table.remove(steps, 2)
+	end
+
+	local gui = makeGui("Tour", 2300, true)
+	local tour = { Gui = gui, Step = 0 }
+	self._tour = tour
+	local root = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = gui })
+	local shades = {}
+	for i = 1, 4 do
+		shades[i] = new("TextButton", {
+			Text = "",
+			AutoButtonColor = false,
+			Modal = i == 1,
+			BackgroundColor3 = Color3.new(0, 0, 0),
+			BackgroundTransparency = 0.45,
+			BorderSizePixel = 0,
+			Parent = root,
+		})
+	end
+	local ring = new("Frame", { BackgroundTransparency = 1, Parent = root })
+	corner(ring, 8)
+	local edge = stroke(ring, "Accent")
+	edge.Thickness = 2
+	local card = new("Frame", { Size = UDim2.fromOffset(286, 130), BorderSizePixel = 0, ZIndex = 5, Parent = root }, { BackgroundColor3 = "Background" })
+	corner(card, 8)
+	stroke(card, "Accent")
+	local head = label(card, "", { Position = UDim2.fromOffset(14, 10), Size = UDim2.new(1, -70, 0, 20), Font = FONT_BOLD, TextSize = 15 }, "Accent")
+	local count = label(card, "", { Position = UDim2.new(1, -54, 0, 10), Size = UDim2.fromOffset(40, 20), TextSize = 11, TextXAlignment = Enum.TextXAlignment.Right }, "SubText")
+	local body = label(card, "", {
+		Position = UDim2.fromOffset(14, 34),
+		Size = UDim2.new(1, -28, 0, 52),
+		TextSize = 13,
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+	})
+	local function button(text, x, width, color, ink)
+		local b = new("TextButton", {
+			Text = text,
+			Font = FONT_BOLD,
+			TextSize = 13,
+			AutoButtonColor = false,
+			Position = UDim2.new(1, x, 1, -38),
+			Size = UDim2.fromOffset(width, 28),
+			BorderSizePixel = 0,
+			Parent = card,
+		}, { BackgroundColor3 = color, TextColor3 = ink })
+		corner(b, 6)
+		return b
+	end
+	local nextButton = button("Next", -94, 80, "Accent", "OnAccent")
+	local skip = button("Skip", -174, 72, "SurfaceAlt", "SubText")
+
+	local function place()
+		local step = steps[tour.Step]
+		if not step then
+			return
+		end
+		local screen = root.AbsoluteSize
+		local sw, sh = screen.X > 0 and screen.X or 1280, screen.Y > 0 and screen.Y or 720
+		local target = step.Target()
+		local x, y, w, h = sw / 2, sh / 2, 0, 0
+		if target and target.Parent and target.AbsoluteSize.X > 0 then
+			local at = target.AbsolutePosition - root.AbsolutePosition
+			x, y = at.X - 5, at.Y - 5
+			w, h = target.AbsoluteSize.X + 10, target.AbsoluteSize.Y + 10
+		end
+		local function set(f, px, py, pw, ph)
+			f.Position = UDim2.fromOffset(px, py)
+			f.Size = UDim2.fromOffset(math.max(pw, 0), math.max(ph, 0))
+		end
+		set(shades[1], 0, 0, sw, y)
+		set(shades[2], 0, y + h, sw, sh - y - h)
+		set(shades[3], 0, y, x, h)
+		set(shades[4], x + w, y, sw - x - w, h)
+		set(ring, x, y, w, h)
+		ring.Visible = w > 0
+		local cw = math.min(286, sw - 16)
+		card.Size = UDim2.fromOffset(cw, 130)
+		local cx, cy = (sw - cw) / 2, (sh - 130) / 2
+		if w > 0 then
+			cx = math.clamp(x + w / 2 - cw / 2, 8, math.max(sw - cw - 8, 8))
+			cy = y + h + 10
+			if cy + 130 > sh - 8 then
+				cy = math.max(y - 140, 8)
+			end
+		end
+		card.Position = UDim2.fromOffset(cx, cy)
+	end
+	tour.Place = place
+
+	function tour.Next()
+		tour.Step = tour.Step + 1
+		local step = steps[tour.Step]
+		if not step then
+			return self:EndTour()
+		end
+		head.Text = step.Title
+		body.Text = step.Text
+		count.Text = tour.Step .. "/" .. #steps
+		nextButton.Text = tour.Step == #steps and "Done" or "Next"
+		skip.Visible = tour.Step < #steps
+		place()
+	end
+	nextButton.Activated:Connect(tour.Next)
+	skip.Activated:Connect(function()
+		self:EndTour()
+	end)
+	-- follows the window if it is dragged or still animating
+	local follow
+	follow = RunService.RenderStepped:Connect(function()
+		if self._tour ~= tour then
+			follow:Disconnect()
+			return
+		end
+		place()
+	end)
+	tour.Next()
+	return tour
 end
 
 -- colored text for any name, label or notification.

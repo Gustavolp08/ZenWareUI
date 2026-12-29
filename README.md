@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-3.15.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.16.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -367,3 +367,19 @@ ZenWare:SetTheme("Inverno")  -- icicles, snow on top, falling flakes
 ```
 
 Both are also in Settings. Lite mode hides the falling pieces and keeps the decoration.
+
+## Streamer mode
+
+Settings > Streamer mode, or:
+
+```lua
+ZenWare:SetStreamer(true)
+ZenWare:Alias(player) -- "Player 2" while on, DisplayName while off (for your own texts)
+```
+
+Hides names and avatars drawn by the library. Text your script writes is not changed.
+
+## First run tour
+
+Three steps (search, quick wheel, configs) shown once per `ConfigFolder`. Turn off with
+`CreateWindow({ Tour = false })`; replay with `Window:StartTour()` or the button in Settings.
