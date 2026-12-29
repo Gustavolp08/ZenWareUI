@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-3.13.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.15.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -358,3 +358,12 @@ Window:SetQuickWheel(true, Enum.KeyCode.V)  -- or CreateWindow({ WheelKey = ...,
 ```
 
 Right click a toggle (PC) to add or remove it. With nothing pinned the first 8 toggles are used. Pins are saved with the config.
+
+## Natal and Inverno themes
+
+```lua
+ZenWare:SetTheme("Natal")    -- blinking lights, snow on top, falling presents
+ZenWare:SetTheme("Inverno")  -- icicles, snow on top, falling flakes
+```
+
+Both are also in Settings. Lite mode hides the falling pieces and keeps the decoration.

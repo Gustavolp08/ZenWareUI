@@ -34,7 +34,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "3.13.0",
+	Version = "3.15.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -215,8 +215,42 @@ Lib.Themes = {
 		Warning = rgb(232, 176, 96),
 		Error = rgb(224, 100, 96),
 	},
+	-- christmas: pine and red, blinking lights, snow cap and falling presents
+	Natal = {
+		Season = "christmas",
+		Background = rgb(14, 26, 22),
+		Surface = rgb(19, 35, 29),
+		SurfaceAlt = rgb(27, 48, 39),
+		Hover = rgb(36, 63, 51),
+		Stroke = rgb(58, 90, 72),
+		Accent = rgb(224, 68, 72),
+		AccentDark = rgb(126, 36, 40),
+		Text = rgb(250, 244, 232),
+		SubText = rgb(160, 184, 168),
+		OnAccent = rgb(255, 255, 255),
+		Success = rgb(110, 210, 130),
+		Warning = rgb(244, 196, 90),
+		Error = rgb(255, 120, 110),
+	},
+	-- winter: deep ice blue, icicles and falling snow
+	Inverno = {
+		Season = "winter",
+		Background = rgb(14, 22, 34),
+		Surface = rgb(20, 30, 46),
+		SurfaceAlt = rgb(28, 42, 62),
+		Hover = rgb(38, 56, 82),
+		Stroke = rgb(62, 88, 122),
+		Accent = rgb(148, 214, 255),
+		AccentDark = rgb(66, 112, 150),
+		Text = rgb(238, 247, 255),
+		SubText = rgb(150, 172, 198),
+		OnAccent = rgb(10, 32, 52),
+		Success = rgb(130, 222, 190),
+		Warning = rgb(244, 206, 120),
+		Error = rgb(245, 120, 130),
+	},
 }
-Lib.ThemeOrder = { "Zen", "Midnight", "Lime", "Violet", "Dark+", "White", "Demon", "Gatinho", "DeepSeek", "Claude" }
+Lib.ThemeOrder = { "Zen", "Midnight", "Lime", "Violet", "Dark+", "White", "Demon", "Gatinho", "DeepSeek", "Claude", "Natal", "Inverno" }
 
 local function TH()
 	return Lib.Active
@@ -1565,6 +1599,11 @@ end
 --          ConfigFolder
 -- Clicking the card skips the animations (steps still run).
 ---------------------------------------------------------------------------
+X.SEASONS = {
+	christmas = { glyphs = { 0x1F384, 0x1F385, 0x1F381, 0x26C4, 0x2B50, 0x1F514 }, big = 8, flakes = 34 },
+	winter = { glyphs = { 0x2744 }, big = 16, flakes = 44 },
+}
+
 function X.savedTheme(folder)
 	local place = X.folder({ ConfigFolder = folder })
 	local auto = X.clean(X.read(place .. "/autoload.txt"))
@@ -1881,13 +1920,14 @@ function Lib:CreateLoader(o)
 
 	-- theme flavor: cats for the kitten theme
 	local falling = {}
-	if theme.Kitten then
+	local glyphs = theme.Kitten and X.CATS or (theme.Season and X.SEASONS[theme.Season].glyphs)
+	if glyphs then
 		for i = 1, 9 do
 			local f = fadable(new("TextLabel", {
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Size = UDim2.fromOffset(26, 26),
 				BackgroundTransparency = 1,
-				Text = utf8.char(X.CATS[(i - 1) % #X.CATS + 1]),
+				Text = utf8.char(glyphs[(i - 1) % #glyphs + 1]),
 				TextSize = 18,
 				Parent = back,
 			}), "TextTransparency", 0.35)
@@ -3373,6 +3413,185 @@ function X.kitten(win, main)
 		end
 		X.paintPanels(win)
 		win:_relayout() -- leaves room for the whiskers on narrow screens
+	end)
+end
+
+-- decorations of the Natal and Inverno themes (Season = "christmas" | "winter");
+-- built when such a theme is picked, destroyed when it is left
+function X.season(win, main)
+	local current, parts, conn = nil, {}, nil
+	local random = Random.new()
+
+	local function add(class, props, parent)
+		local item = new(class, props)
+		item.Parent = parent
+		if parent == main then
+			table.insert(parts, item)
+		end
+		return item
+	end
+
+	local function shape(parent, color, x, y, w, h, radius, z, anchorY)
+		local f = add("Frame", {
+			Name = "Deco",
+			AnchorPoint = Vector2.new(0.5, anchorY or 0),
+			Position = UDim2.new(x.Scale, x.Offset, y.Scale, y.Offset),
+			Size = UDim2.fromOffset(w, h),
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			ZIndex = z or 30,
+		}, parent)
+		if radius then
+			new("UICorner", { CornerRadius = UDim.new(0, radius), Parent = f })
+		end
+		return f
+	end
+
+	local anchor = new("Frame", { Name = "SeasonAnchor", Visible = false, Parent = main })
+
+	local function clear()
+		if conn then
+			conn:Disconnect()
+			local at = table.find(win._conns, conn)
+			if at then
+				table.remove(win._conns, at)
+			end
+			conn = nil
+		end
+		for _, part in ipairs(parts) do
+			part:Destroy()
+		end
+		table.clear(parts)
+	end
+
+	local function build(kind)
+		local info = X.SEASONS[kind]
+		local white = rgb(244, 250, 255)
+		local bulbs = {}
+
+		-- snow resting on the top edge
+		for i = 1, 11 do
+			local w = random:NextInteger(34, 76)
+			shape(main, white, UDim.new((i - 0.5) / 11, 0), UDim.new(0, random:NextInteger(2, 4)), w, random:NextInteger(7, 12), 8, 29, 1)
+		end
+
+		if kind == "christmas" then
+			local colors = { rgb(255, 74, 74), rgb(92, 226, 118), rgb(255, 208, 84), rgb(88, 168, 255) }
+			shape(main, rgb(30, 70, 44), UDim.new(0.5, 0), UDim.new(0, 2), 0, 2).Size = UDim2.new(1, 0, 0, 2)
+			for i = 1, 18 do
+				local x = UDim.new((i - 0.5) / 18, 0)
+				local low = i % 2 == 0 and 3 or 0 -- the wire sags between bulbs
+				shape(main, rgb(58, 66, 62), x, UDim.new(0, 3 + low), 5, 4, 1, 31)
+				local color = colors[(i - 1) % #colors + 1]
+				local glow = shape(main, color, x, UDim.new(0, 3 + low), 17, 17, 9, 30)
+				glow.BackgroundTransparency = 0.75
+				bulbs[i] = { bulb = shape(main, color, x, UDim.new(0, 6 + low), 7, 11, 4, 32), glow = glow }
+			end
+		else
+			-- icicles under the bottom edge, three steps make the point
+			local ice = rgb(190, 232, 255)
+			for i = 1, 17 do
+				local x = UDim.new((i - 0.5) / 17, random:NextInteger(-6, 6))
+				local long, y = random:NextInteger(5, 13), 0
+				for step, width in ipairs({ 7, 4, 2 }) do
+					local h = math.max(3, long - (step - 1) * 3)
+					local piece = shape(main, ice, x, UDim.new(1, y), width, h, 1, 30)
+					piece.BackgroundTransparency = 0.1 + step * 0.1
+					y = y + h
+				end
+			end
+		end
+
+		local layer = add("Frame", {
+			Name = "Season",
+			Position = UDim2.fromOffset(2, 2),
+			Size = UDim2.new(1, -4, 1, -4),
+			BackgroundTransparency = 1,
+			ClipsDescendants = true,
+			ZIndex = 1,
+		}, main)
+		local falling = {}
+
+		local function drop(p, anywhere)
+			p.x = random:NextNumber(0.02, 0.98)
+			p.y = anywhere and random:NextNumber(0, 1) or random:NextNumber(-0.3, -0.03)
+			p.speed = random:NextNumber(18, p.big and 40 or 62)
+			p.sway = random:NextNumber(4, 18)
+			p.phase = random:NextNumber(0, 6.28)
+		end
+
+		local big = TOUCH and math.ceil(info.big * 0.6) or info.big
+		local flakes = TOUCH and math.ceil(info.flakes * 0.6) or info.flakes
+		for i = 1, big + flakes do
+			local f, p
+			if i <= big then
+				local size = random:NextInteger(13, 24)
+				f = new("TextLabel", {
+					Size = UDim2.fromOffset(size + 8, size + 8),
+					BackgroundTransparency = 1,
+					Text = utf8.char(info.glyphs[(i - 1) % #info.glyphs + 1]),
+					TextSize = size,
+					TextColor3 = white,
+					TextTransparency = kind == "winter" and 0.35 or 0.15,
+					Parent = layer,
+				})
+				p = { f = f, big = true }
+			else
+				local size = random:NextInteger(2, 5)
+				f = shape(layer, white, UDim.new(0, 0), UDim.new(0, 0), size, size, 3, 1)
+				f.BackgroundTransparency = random:NextNumber(0.25, 0.65)
+				p = { f = f }
+			end
+			f.AnchorPoint = Vector2.new(0.5, 0.5)
+			drop(p, true)
+			falling[i] = p
+		end
+
+		local elapsed, beat = 0, -1
+		local function step(dt)
+			if not main.Visible then
+				return
+			end
+			-- lite mode keeps the still decorations and stops what moves
+			layer.Visible = not win._lite
+			if win._lite then
+				return
+			end
+			dt = math.min(dt, 0.05)
+			elapsed = elapsed + dt
+			local height = math.max(layer.AbsoluteSize.Y, 1)
+			for _, p in ipairs(falling) do
+				p.y = p.y + p.speed * dt / height
+				if p.y > 1.06 then
+					drop(p, false)
+				end
+				p.f.Position = UDim2.new(p.x, math.sin(elapsed * 1.1 + p.phase) * p.sway, p.y, 0)
+			end
+			local now = math.floor(elapsed / 0.55)
+			if now ~= beat then
+				beat = now
+				for i, b in ipairs(bulbs) do
+					local lit = (i + now) % 3 ~= 0
+					b.bulb.BackgroundTransparency = lit and 0 or 0.6
+					b.glow.BackgroundTransparency = lit and 0.72 or 1
+				end
+			end
+		end
+		conn = RunService.RenderStepped:Connect(step)
+		table.insert(win._conns, conn)
+		step(0)
+	end
+
+	hook(anchor, function()
+		local kind = Lib.Themes[Lib.CurrentTheme].Season
+		if kind == current then
+			return
+		end
+		current = kind
+		clear()
+		if kind and X.SEASONS[kind] then
+			build(kind)
+		end
 	end)
 end
 
@@ -7386,6 +7605,7 @@ function Lib:CreateWindow(o)
 	win:_relayout()
 	win._clip = clip
 	X.kitten(win, main)
+	X.season(win, main)
 	X.backdrop(win, main)
 	X.styleParts(win, main, clip, top, side, foot, o)
 	if o.Island ~= false then
@@ -8099,7 +8319,7 @@ local function writeThemes(folder)
 	local data = {}
 	for name, theme in pairs(Lib.Themes) do
 		if theme.Saved then
-			local entry = { Kitten = theme.Kitten, Logo = theme.Logo, colors = {} }
+			local entry = { Season = theme.Season, Kitten = theme.Kitten, Logo = theme.Logo, colors = {} }
 			for _, key in ipairs(X.colorKeys) do
 				entry.colors[key] = theme[key]:ToHex()
 			end
@@ -8123,7 +8343,7 @@ function X.loadThemes(folder)
 	end
 	for name, entry in pairs(data) do
 		if not X.builtin[name] and type(entry) == "table" and type(entry.colors) == "table" then
-			local colors = { Saved = true, Kitten = entry.Kitten, Logo = entry.Logo }
+			local colors = { Saved = true, Season = entry.Season, Kitten = entry.Kitten, Logo = entry.Logo }
 			for _, key in ipairs(X.colorKeys) do
 				local good, color = pcall(Color3.fromHex, entry.colors[key])
 				if good then
@@ -8144,7 +8364,7 @@ function Window:SaveTheme(name)
 		return false, "That name belongs to a built-in theme."
 	end
 	local base = Lib.Themes[Lib.CurrentTheme]
-	local theme = { Saved = true, Kitten = base.Kitten, Logo = base.Logo }
+	local theme = { Saved = true, Season = base.Season, Kitten = base.Kitten, Logo = base.Logo }
 	for _, key in ipairs(X.colorKeys) do
 		theme[key] = Lib.Active[key]
 	end
@@ -9226,7 +9446,8 @@ end
 --   toggle:PinToWheel("zap")     or right click a toggle in the menu
 -- With nothing pinned, the first 8 toggles are used.
 ---------------------------------------------------------------------------
-local SLOTS, RADIUS, DEAD = 8, 128, 42
+local SLOTS, R_IN, R_OUT, DEAD = 8, 84, 190, 58
+local WHEEL_SIZE = R_OUT * 2 + 40
 
 function Window:PinToWheel(id, on)
 	self.WheelPins = self.WheelPins or {}
@@ -9272,6 +9493,52 @@ local function sector(dx, dy, count)
 	return math.floor(turn * count + 0.5) % count + 1
 end
 
+-- Part of a ring made of thin rotated strips (Roblox has no arc shape).
+-- from/to are radians, 0 pointing up, clockwise. gap is in pixels.
+local function ringSlice(parent, from, to, rIn, rOut, bands, gap)
+	local strips = {}
+	local depth = (rOut - rIn) / bands
+	local step = math.rad(1.6)
+	for band = 0, bands - 1 do
+		local inner = rIn + band * depth
+		local mid = inner + depth / 2
+		local width = math.ceil((inner + depth) * step) + 1
+		local pad = (gap / 2 + width / 2) / inner -- never crosses into the gap
+		local lo, hi = from + pad, to - pad
+		local count = math.max(1, math.ceil((hi - lo) / step))
+		for j = 0, count do
+			local angle = lo + (hi - lo) * j / count
+			table.insert(strips, new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0.5, math.sin(angle) * mid, 0.5, -math.cos(angle) * mid),
+				Size = UDim2.fromOffset(width, math.ceil(depth) + 1),
+				Rotation = math.deg(angle),
+				BorderSizePixel = 0,
+				Parent = parent,
+			}))
+		end
+	end
+	-- one straight strip along each side makes the gap between slots even
+	if gap > 0 then
+		local edge, mid = 7, (rIn + rOut) / 2
+		for _, side in ipairs({ { from, 1 }, { to, -1 } }) do
+			local angle, off = side[1], side[2] * (gap / 2 + edge / 2)
+			table.insert(strips, new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(
+					0.5, math.sin(angle) * mid + math.cos(angle) * off,
+					0.5, -math.cos(angle) * mid + math.sin(angle) * off
+				),
+				Size = UDim2.fromOffset(edge, math.floor(rOut - rIn)),
+				Rotation = math.deg(angle),
+				BorderSizePixel = 0,
+				Parent = parent,
+			}))
+		end
+	end
+	return strips
+end
+
 function Window:OpenWheel()
 	if self._wheel or not self.WheelEnabled then
 		return
@@ -9295,109 +9562,153 @@ function Window:OpenWheel()
 		BorderSizePixel = 0,
 		Parent = gui,
 	})
-	tween(shade, 0.15, { BackgroundTransparency = 0.45 })
+	tween(shade, 0.15, { BackgroundTransparency = 0.4 })
 	local hub = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(RADIUS * 2 + 90, RADIUS * 2 + 90),
+		Size = UDim2.fromOffset(WHEEL_SIZE, WHEEL_SIZE),
 		BackgroundTransparency = 1,
 		Parent = gui,
 	})
 	local screen = gui.AbsoluteSize
 	local fit = 1
 	if screen.X > 0 then
-		fit = math.min(1, (math.min(screen.X, screen.Y) - 16) / (RADIUS * 2 + 90))
+		fit = math.min(1, (math.min(screen.X, screen.Y) - 12) / WHEEL_SIZE)
 	end
 	wheel.Fit = fit
-	local scale = new("UIScale", { Scale = fit * 0.7, Parent = hub })
-	tween(scale, 0.2, { Scale = fit }, Enum.EasingStyle.Back)
+	local scale = new("UIScale", { Scale = fit * 0.82, Parent = hub })
+	tween(scale, 0.18, { Scale = fit }, Enum.EasingStyle.Quint)
 
-	local function disc(parent, size, x, y)
+	-- a CanvasGroup makes the overlapping strips fade as one solid shape
+	local function group(name, z)
+		local g = new("CanvasGroup", {
+			Name = name,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			ZIndex = z,
+			Parent = hub,
+		})
+		return g, new("UIScale", { Parent = g })
+	end
+
+	local count = #items
+	local slice = math.pi * 2 / count
+	local gap = count > 1 and 6 or 0
+
+	for i, entry in ipairs(items) do
+		local angle = (i - 1) * slice
+		local body, grow = group("Slot", 1)
+		local fill = ringSlice(body, angle - slice / 2, angle + slice / 2, R_IN, R_OUT, 3, gap)
+		-- outer arc, lit while the feature is on
+		local rim = ringSlice(body, angle - slice / 2, angle + slice / 2, R_OUT + 3, R_OUT + 9, 1, gap + 6)
+
+		local mid = (R_IN + R_OUT) / 2
+		local holder = new("Frame", {
+			Name = "Label",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, math.sin(angle) * mid, 0.5, -math.cos(angle) * mid),
+			Size = UDim2.fromOffset(92, 66),
+			BackgroundTransparency = 1,
+			ZIndex = 2,
+			Parent = hub,
+		})
+		local icon = entry.Icon and iconImage(holder, entry.Icon, {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 0),
+			Size = UDim2.fromOffset(30, 30),
+		})
+		local text = label(holder, plain(entry.Name), {
+			Position = UDim2.fromOffset(0, icon and 33 or 6),
+			Size = UDim2.new(1, 0, 0, icon and 18 or 36),
+			Font = FONT_BOLD,
+			TextSize = icon and 12 or 15,
+			TextWrapped = not icon,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		})
+		local flag = label(holder, "", {
+			Position = UDim2.fromOffset(0, icon and 51 or 46),
+			Size = UDim2.new(1, 0, 0, 14),
+			Font = FONT_BOLD,
+			TextSize = 10,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		})
+		wheel.Slots[i] = { Body = body, Grow = grow, Fill = fill, Rim = rim, Icon = icon, Text = text, Flag = flag }
+	end
+
+	local function disc(size, color, x, y, z)
 		local f = new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new(0.5, x or 0, 0.5, y or 0),
+			Position = UDim2.new(0.5, x, 0.5, y),
 			Size = UDim2.fromOffset(size, size),
 			BorderSizePixel = 0,
-			Parent = parent,
-		}, { BackgroundColor3 = "Surface" })
+			ZIndex = z,
+			Parent = hub,
+		}, { BackgroundColor3 = color })
 		new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = f })
 		return f
 	end
 
-	local band = disc(hub, RADIUS * 2)
-	band.BackgroundTransparency = 0.6
-	stroke(band, "Stroke")
-	local needle = new("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Size = UDim2.fromOffset(RADIUS - 40 - DEAD, 3),
-		BorderSizePixel = 0,
-		Visible = false,
-		Parent = hub,
-	}, { BackgroundColor3 = "Accent" })
-
-	local center = disc(hub, DEAD * 2 + 28)
+	local center = disc((R_IN - 14) * 2, "Background", 0, 0, 2)
+	center.BackgroundTransparency = 0.08
 	stroke(center, "Stroke")
-	local title = label(center, "", {
-		Position = UDim2.new(0, 6, 0.5, -24),
-		Size = UDim2.new(1, -12, 0, 32),
-		Font = FONT_BOLD,
-		TextSize = 13,
-		TextWrapped = true,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	})
-	local state = label(center, "release to cancel", {
-		Position = UDim2.new(0, 4, 0.5, 12),
-		Size = UDim2.new(1, -8, 0, 14),
-		TextSize = 11,
-		TextXAlignment = Enum.TextXAlignment.Center,
-	}, "SubText")
+	local function line(y, height, size, font, theme)
+		return label(center, "", {
+			Position = UDim2.new(0, 8, 0.5, y),
+			Size = UDim2.new(1, -16, 0, height),
+			Font = font,
+			TextSize = size,
+			TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Center,
+		}, theme)
+	end
+	local title = line(-30, 36, 15, FONT_BOLD)
+	local state = line(10, 16, 12, FONT_BOLD)
+	local hint = line(30, 14, 10, FONT_BOLD, "SubText")
+	-- small dot riding between the center and the ring, toward the aim
+	local dot = disc(8, "Accent", 0, 0, 3)
 
-	local count = #items
 	local function paint()
 		local t = TH()
 		for i, slot in ipairs(wheel.Slots) do
 			local on = items[i].Obj:Get()
 			local aimed = wheel.Aim == i
-			slot.Frame.BackgroundColor3 = on and t.Accent or (aimed and t.Hover or t.Surface)
-			slot.Edge.Color = aimed and t.Text or (on and t.Accent or t.Stroke)
-			slot.Edge.Thickness = aimed and 3 or 1
-			slot.Text.TextColor3 = on and t.OnAccent or t.Text
-			if slot.Icon then
-				slot.Icon.ImageColor3 = on and t.OnAccent or t.Text
+			local color = aimed and t.Accent or (on and t.Surface:Lerp(t.Accent, 0.2) or t.Surface)
+			for _, strip in ipairs(slot.Fill) do
+				strip.BackgroundColor3 = color
 			end
-			tween(slot.Scale, 0.12, { Scale = aimed and 1.18 or 1 })
+			for _, strip in ipairs(slot.Rim) do
+				strip.BackgroundColor3 = t.Accent
+				strip.Visible = on or aimed
+			end
+			local ink = aimed and t.OnAccent or t.Text
+			slot.Text.TextColor3 = ink
+			slot.Flag.TextColor3 = aimed and t.OnAccent or (on and t.Accent or t.SubText)
+			slot.Flag.Text = on and "ON" or "OFF"
+			if slot.Icon then
+				slot.Icon.ImageColor3 = ink
+			end
+			tween(slot.Body, 0.1, { GroupTransparency = aimed and 0 or 0.12 })
+			tween(slot.Grow, 0.14, { Scale = aimed and 1.045 or 1 }, Enum.EasingStyle.Back)
 		end
 		local entry = wheel.Aim and items[wheel.Aim]
-		title.Text = entry and entry.Name or "Quick wheel"
-		state.Text = entry and (entry.Obj:Get() and "ON  >  turn off" or "OFF  >  turn on") or "release to cancel"
-		needle.Visible = entry ~= nil
+		title.Text = entry and plain(entry.Name) or "Quick wheel"
 		if entry then
-			local angle = (wheel.Aim - 1) / count * math.pi * 2 - math.pi / 2
-			local reach = DEAD + 14 + (RADIUS - 40 - DEAD) / 2
-			needle.Position = UDim2.new(0.5, math.cos(angle) * reach, 0.5, math.sin(angle) * reach)
-			needle.Rotation = math.deg(angle)
+			local on = entry.Obj:Get()
+			state.Text = on and "ON" or "OFF"
+			state.TextColor3 = on and t.Success or t.SubText
+			hint.Text = on and "release: off" or "release: on"
+		else
+			state.Text = ""
+			hint.Text = "center cancels"
 		end
-	end
-
-	for i, entry in ipairs(items) do
-		local angle = (i - 1) / count * math.pi * 2 - math.pi / 2
-		local f = disc(hub, 66, math.cos(angle) * RADIUS, math.sin(angle) * RADIUS)
-		f.Name = "Slot"
-		local edge = new("UIStroke", { Parent = f })
-		local icon = entry.Icon and iconImage(f, entry.Icon, {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(0.5, 0.5),
-			Size = UDim2.fromOffset(28, 28),
-		})
-		local text = label(f, icon and "" or plain(entry.Name), {
-			Position = UDim2.fromOffset(4, 4),
-			Size = UDim2.new(1, -8, 1, -8),
-			Font = FONT_BOLD,
-			TextSize = 11,
-			TextWrapped = true,
-			TextXAlignment = Enum.TextXAlignment.Center,
-		})
-		wheel.Slots[i] = { Frame = f, Edge = edge, Icon = icon, Text = text, Scale = new("UIScale", { Parent = f }) }
+		dot.Visible = entry ~= nil
+		if entry then
+			local angle = (wheel.Aim - 1) * slice
+			dot.Position = UDim2.new(0.5, math.sin(angle) * (R_IN - 7), 0.5, -math.cos(angle) * (R_IN - 7))
+		end
 	end
 
 	-- screen position of the pointer against the middle of the screen
