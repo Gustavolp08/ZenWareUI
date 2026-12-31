@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-3.16.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.17.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -383,3 +383,13 @@ Hides names and avatars drawn by the library. Text your script writes is not cha
 
 Three steps (search, quick wheel, configs) shown once per `ConfigFolder`. Turn off with
 `CreateWindow({ Tour = false })`; replay with `Window:StartTour()` or the button in Settings.
+
+## Theme gradients and Sakura
+
+Every theme has its own gradient pair. Changing theme swaps the gradient colors with it
+(custom colors from the previous theme are replaced); the mode you chose (Off, Static,
+Moving, Rainbow) stays. Call `SetGradient` after `SetTheme` to override.
+
+```lua
+ZenWare:SetTheme("Sakura") -- pink and white, blossoms and falling petals
+```

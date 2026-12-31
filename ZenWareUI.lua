@@ -34,7 +34,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "3.16.0",
+	Version = "3.17.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -53,6 +53,7 @@ end
 Lib.Themes = {
 	-- calm warm yellow on the logo's background (default)
 	Zen = {
+		Gradient = { rgb(246, 221, 138), rgb(214, 150, 74) },
 		Background = rgb(20, 20, 25),
 		Surface = rgb(25, 25, 31),
 		SurfaceAlt = rgb(33, 33, 40),
@@ -69,6 +70,7 @@ Lib.Themes = {
 	},
 	-- deep navy with an electric blue accent
 	Midnight = {
+		Gradient = { rgb(64, 200, 255), rgb(72, 96, 255) },
 		Background = rgb(8, 11, 18),
 		Surface = rgb(13, 17, 27),
 		SurfaceAlt = rgb(20, 26, 40),
@@ -85,6 +87,7 @@ Lib.Themes = {
 	},
 	-- flat charcoal with a lime accent
 	Lime = {
+		Gradient = { rgb(154, 196, 60), rgb(64, 200, 150) },
 		Background = rgb(14, 14, 14),
 		Surface = rgb(20, 20, 20),
 		SurfaceAlt = rgb(27, 27, 27),
@@ -101,6 +104,7 @@ Lib.Themes = {
 	},
 	-- flat charcoal with a violet accent
 	Violet = {
+		Gradient = { rgb(125, 85, 255), rgb(236, 110, 214) },
 		Background = rgb(14, 14, 14),
 		Surface = rgb(20, 20, 20),
 		SurfaceAlt = rgb(27, 27, 27),
@@ -117,6 +121,7 @@ Lib.Themes = {
 	},
 	-- matte black with a blue accent
 	["Dark+"] = {
+		Gradient = { rgb(46, 125, 255), rgb(120, 92, 240) },
 		Background = rgb(9, 10, 13),
 		Surface = rgb(14, 15, 20),
 		SurfaceAlt = rgb(20, 22, 29),
@@ -133,6 +138,7 @@ Lib.Themes = {
 	},
 	-- light
 	White = {
+		Gradient = { rgb(36, 104, 235), rgb(120, 76, 230) },
 		IsLight = true,
 		Background = rgb(236, 239, 246),
 		Surface = rgb(255, 255, 255),
@@ -150,6 +156,7 @@ Lib.Themes = {
 	},
 	-- deep black with a red accent
 	Demon = {
+		Gradient = { rgb(228, 24, 48), rgb(255, 120, 36) },
 		Background = rgb(5, 4, 5),
 		Surface = rgb(12, 9, 10),
 		SurfaceAlt = rgb(19, 13, 14),
@@ -166,6 +173,7 @@ Lib.Themes = {
 	},
 	-- kitten: plum and pink, with whiskers and falling cats on the window
 	Gatinho = {
+		Gradient = { rgb(255, 168, 204), rgb(186, 130, 255) },
 		Kitten = true,
 		Background = rgb(28, 20, 28),
 		Surface = rgb(37, 27, 37),
@@ -183,6 +191,7 @@ Lib.Themes = {
 	},
 	-- navy with the DeepSeek blue
 	DeepSeek = {
+		Gradient = { rgb(126, 160, 255), rgb(62, 82, 236) },
 		Logo = "115909071639236",
 		Background = rgb(11, 14, 24),
 		Surface = rgb(16, 20, 34),
@@ -200,6 +209,7 @@ Lib.Themes = {
 	},
 	-- warm charcoal with terracotta
 	Claude = {
+		Gradient = { rgb(236, 148, 108), rgb(196, 92, 66) },
 		Logo = "110636619237001",
 		Background = rgb(31, 30, 29),
 		Surface = rgb(38, 38, 36),
@@ -217,6 +227,7 @@ Lib.Themes = {
 	},
 	-- christmas: pine and red, blinking lights, snow cap and falling presents
 	Natal = {
+		Gradient = { rgb(236, 72, 72), rgb(62, 176, 104) },
 		Season = "christmas",
 		Background = rgb(14, 26, 22),
 		Surface = rgb(19, 35, 29),
@@ -234,6 +245,7 @@ Lib.Themes = {
 	},
 	-- winter: deep ice blue, icicles and falling snow
 	Inverno = {
+		Gradient = { rgb(214, 244, 255), rgb(96, 170, 255) },
 		Season = "winter",
 		Background = rgb(14, 22, 34),
 		Surface = rgb(20, 30, 46),
@@ -249,8 +261,27 @@ Lib.Themes = {
 		Warning = rgb(244, 206, 120),
 		Error = rgb(245, 120, 130),
 	},
+	-- sakura: soft pink and white, blossoms and falling petals
+	Sakura = {
+		Gradient = { rgb(236, 92, 150), rgb(176, 92, 214) },
+		IsLight = true,
+		Season = "sakura",
+		Background = rgb(255, 236, 243),
+		Surface = rgb(255, 248, 251),
+		SurfaceAlt = rgb(255, 240, 246),
+		Hover = rgb(252, 222, 235),
+		Stroke = rgb(243, 192, 215),
+		Accent = rgb(214, 72, 132),
+		AccentDark = rgb(240, 160, 194),
+		Text = rgb(74, 32, 52),
+		SubText = rgb(146, 94, 118),
+		OnAccent = rgb(255, 255, 255),
+		Success = rgb(46, 150, 96),
+		Warning = rgb(192, 126, 20),
+		Error = rgb(206, 48, 70),
+	},
 }
-Lib.ThemeOrder = { "Zen", "Midnight", "Lime", "Violet", "Dark+", "White", "Demon", "Gatinho", "DeepSeek", "Claude", "Natal", "Inverno" }
+Lib.ThemeOrder = { "Zen", "Midnight", "Lime", "Violet", "Dark+", "White", "Demon", "Gatinho", "DeepSeek", "Claude", "Natal", "Inverno", "Sakura" }
 
 local function TH()
 	return Lib.Active
@@ -339,6 +370,9 @@ end
 function Lib:SetTheme(name, instant)
 	if not Lib.Themes[name] then
 		return false
+	end
+	if name ~= Lib.CurrentTheme then
+		Lib.Gradient = nil -- the new theme's own colors take over
 	end
 	Lib.CurrentTheme = name
 	Lib.AccentOverride = nil
@@ -1602,6 +1636,7 @@ end
 X.SEASONS = {
 	christmas = { glyphs = { 0x1F384, 0x1F385, 0x1F381, 0x26C4, 0x2B50, 0x1F514 }, big = 8, flakes = 34 },
 	winter = { glyphs = { 0x2744 }, big = 16, flakes = 44 },
+	sakura = { glyphs = { 0x1F338, 0x1F4AE, 0x1F337 }, big = 10, flakes = 30 },
 }
 
 function X.savedStreamer(folder)
@@ -3482,8 +3517,25 @@ function X.season(win, main)
 		local white = rgb(244, 250, 255)
 		local bulbs = {}
 
+		if kind == "sakura" then
+			white = rgb(245, 128, 178) -- petals
+			for i, x in ipairs({ 0.02, 0.07, 0.12, 0.88, 0.93, 0.98 }) do
+				add("TextLabel", {
+					Name = "Deco",
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.new(x, 0, 0, i % 2 == 0 and 1 or -3),
+					Size = UDim2.fromOffset(26, 26),
+					BackgroundTransparency = 1,
+					Text = utf8.char(0x1F338),
+					TextSize = i % 2 == 0 and 15 or 21,
+					TextColor3 = white,
+					ZIndex = 31,
+				}, main)
+			end
+		end
+
 		-- snow resting on the top edge
-		for i = 1, 11 do
+		for i = 1, (kind == "sakura" and 0 or 11) do
 			local w = random:NextInteger(34, 76)
 			shape(main, white, UDim.new((i - 0.5) / 11, 0), UDim.new(0, random:NextInteger(2, 4)), w, random:NextInteger(7, 12), 8, 29, 1)
 		end
@@ -3500,7 +3552,7 @@ function X.season(win, main)
 				glow.BackgroundTransparency = 0.75
 				bulbs[i] = { bulb = shape(main, color, x, UDim.new(0, 6 + low), 7, 11, 4, 32), glow = glow }
 			end
-		else
+		elseif kind == "winter" then
 			-- icicles under the bottom edge, three steps make the point
 			local ice = rgb(190, 232, 255)
 			for i = 1, 17 do
@@ -3551,7 +3603,9 @@ function X.season(win, main)
 				p = { f = f, big = true }
 			else
 				local size = random:NextInteger(2, 5)
-				f = shape(layer, white, UDim.new(0, 0), UDim.new(0, 0), size, size, 3, 1)
+				local long = kind == "sakura" and size + 4 or size
+				f = shape(layer, white, UDim.new(0, 0), UDim.new(0, 0), long, size + (kind == "sakura" and 2 or 0), 3, 1)
+				f.Rotation = kind == "sakura" and random:NextInteger(0, 180) or 0
 				f.BackgroundTransparency = random:NextNumber(0.25, 0.65)
 				p = { f = f }
 			end
@@ -6334,6 +6388,7 @@ function Window:LoadConfig(name)
 			Lib.Gradient = { Color3.fromHex(ui.gradient[1]), Color3.fromHex(ui.gradient[2]) }
 			Lib:SetGradientMode(ui.gradientMode or "Static")
 		elseif ui.gradientMode then
+			Lib.Gradient = nil
 			Lib:SetGradientMode(ui.gradientMode)
 		end
 		if type(ui.autoLite) == "boolean" then
@@ -6982,7 +7037,13 @@ function Window:AddSettingsTab()
 			})
 		end,
 	})
-	X.onTheme = showColors
+	X.onTheme = function()
+		showColors()
+		local colors = pair()
+		gradientStart:Set(colors[1], true)
+		gradientEnd:Set(colors[2], true)
+		gradientMode:Set(X.gradientMode(), true)
+	end
 
 	local fx = tab:AddSection("Style and effects", "Left")
 	local style = fx:AddDropdown({
@@ -8399,6 +8460,9 @@ local function writeThemes(folder)
 			for _, key in ipairs(X.colorKeys) do
 				entry.colors[key] = theme[key]:ToHex()
 			end
+			if theme.Gradient then
+				entry.gradient = { theme.Gradient[1]:ToHex(), theme.Gradient[2]:ToHex() }
+			end
 			data[name] = entry
 		end
 	end
@@ -8426,6 +8490,14 @@ function X.loadThemes(folder)
 					colors[key] = color
 				end
 			end
+			local g = entry.gradient
+			if type(g) == "table" then
+				local ok1, a = pcall(Color3.fromHex, g[1])
+				local ok2, b = pcall(Color3.fromHex, g[2])
+				if ok1 and ok2 then
+					colors.Gradient = { a, b }
+				end
+			end
 			Lib:RegisterTheme(name, colors)
 		end
 	end
@@ -8444,6 +8516,8 @@ function Window:SaveTheme(name)
 	for _, key in ipairs(X.colorKeys) do
 		theme[key] = Lib.Active[key]
 	end
+	local used = Lib.Gradient or base.Gradient
+	theme.Gradient = used and { used[1], used[2] }
 	Lib:RegisterTheme(name, theme)
 	Lib:SetTheme(name, true)
 	if not writeThemes(self.ConfigFolder) then
