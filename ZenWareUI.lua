@@ -34,7 +34,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "3.17.0",
+	Version = "3.19.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -4087,8 +4087,30 @@ function Container:AddDropdown(o)
 		TextXAlignment = Enum.TextXAlignment.Center,
 	}, "SubText")
 
+	-- Search = true adds a box that filters the list while typing
+	local rowH = o.RowHeight or (TOUCH and 36 or 20)
+	local find, findH = nil, 0
+	if o.Search then
+		findH = (TOUCH and 32 or 24) + 4
+		find = new("TextBox", {
+			Name = "Find",
+			Position = UDim2.fromOffset(2, closed + 2),
+			Size = UDim2.new(1, -4, 0, findH - 4),
+			Text = "",
+			PlaceholderText = "type to search...",
+			ClearTextOnFocus = false,
+			Font = FONT,
+			TextSize = 12,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			BorderSizePixel = 0,
+			Parent = root,
+		}, { BackgroundColor3 = "SurfaceAlt", TextColor3 = "Text", PlaceholderColor3 = "SubText" })
+		corner(find, 4)
+		new("UIPadding", { PaddingLeft = UDim.new(0, 8), Parent = find })
+	end
+
 	local list = new("ScrollingFrame", {
-		Position = UDim2.fromOffset(2, closed + 2),
+		Position = UDim2.fromOffset(2, closed + 2 + findH),
 		Size = UDim2.new(1, -4, 0, 0),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
@@ -4101,6 +4123,7 @@ function Container:AddDropdown(o)
 
 	local open = false
 	local buttons = {}
+	local paints = {} -- custom rows (o.Row) repaint themselves
 
 	local function isSel(opt)
 		if multi then
@@ -4137,19 +4160,38 @@ function Container:AddDropdown(o)
 		valLbl.Text = summary()
 		for opt, b in pairs(buttons) do
 			local sel = isSel(opt)
+			if paints[opt] then
+				paints[opt](sel and t.Accent or t.Text)
+			end
 			b.TextColor3 = sel and t.Accent or t.SubText
 			b.BackgroundColor3 = t.Hover
 			b.BackgroundTransparency = sel and 0 or 1
 		end
 	end
+	local shown = 0
+	local function filter()
+		local query = find and string.lower(find.Text) or ""
+		shown = 0
+		for _, opt in ipairs(options) do
+			local b = buttons[opt]
+			if b then
+				b.Visible = query == "" or string.find(string.lower(plain(tostring(opt))), query, 1, true) ~= nil
+				shown = shown + (b.Visible and 1 or 0)
+			end
+		end
+	end
 	local function listHeight()
-		return math.min(#options, TOUCH and 4 or 6) * (TOUCH and 36 or 20)
+		return math.max(math.min(shown, TOUCH and 4 or 6), 1) * rowH
 	end
 	local function setOpen(v)
+		if find and v ~= open then
+			find.Text = ""
+			filter()
+		end
 		open = v
 		tween(arrow, 0.2, { Rotation = v and 180 or 0 })
 		list.Size = UDim2.new(1, -4, 0, listHeight())
-		tween(root, 0.2, { Size = UDim2.new(1, 0, 0, v and (closed + 4 + listHeight()) or closed) })
+		tween(root, 0.2, { Size = UDim2.new(1, 0, 0, v and (closed + 4 + findH + listHeight()) or closed) })
 	end
 	local function fire()
 		if o.Flag then
@@ -4161,11 +4203,11 @@ function Container:AddDropdown(o)
 		for _, b in pairs(buttons) do
 			b:Destroy()
 		end
-		buttons = {}
+		buttons, paints = {}, {}
 		for i, opt in ipairs(options) do
 			local b = new("TextButton", {
-				Size = UDim2.new(1, -4, 0, TOUCH and 36 or 20),
-				Text = tostring(opt),
+				Size = UDim2.new(1, -4, 0, rowH),
+				Text = o.Row and "" or tostring(opt),
 				Font = FONT,
 				TextSize = 12,
 				TextXAlignment = Enum.TextXAlignment.Left,
@@ -4175,7 +4217,11 @@ function Container:AddDropdown(o)
 				Parent = list,
 			})
 			corner(b, 3)
-			new("UIPadding", { PaddingLeft = UDim.new(0, 8), Parent = b })
+			if o.Row then
+				paints[opt] = o.Row(b, opt)
+			else
+				new("UIPadding", { PaddingLeft = UDim.new(0, 8), Parent = b })
+			end
 			b.Activated:Connect(function()
 				if multi then
 					selected[opt] = (not selected[opt]) or nil
@@ -4188,9 +4234,19 @@ function Container:AddDropdown(o)
 			end)
 			buttons[opt] = b
 		end
+		filter()
 		render()
 	end
 	build()
+	if find then
+		find:GetPropertyChangedSignal("Text"):Connect(function()
+			filter()
+			if open then
+				list.Size = UDim2.new(1, -4, 0, listHeight())
+				root.Size = UDim2.new(1, 0, 0, closed + 4 + findH + listHeight())
+			end
+		end)
+	end
 	hook(root, function()
 		render()
 	end)
@@ -4308,6 +4364,16 @@ function Container:AddKeybind(o)
 		tipText = "Click to set the key. Right click: Toggle, Hold or Always."
 	end
 	X.tip(r, tipText, cap)
+	local warning = new("Frame", {
+		Name = "KeyConflict",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -90, 0.5, 0),
+		Size = UDim2.fromOffset(7, 7),
+		BorderSizePixel = 0,
+		Visible = false,
+		Parent = r,
+	}, { BackgroundColor3 = "Warning" })
+	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = warning })
 
 	local function show()
 		if touchOnly then
@@ -4351,6 +4417,7 @@ function Container:AddKeybind(o)
 		end
 		show()
 		X.drawBinds()
+		X.queueKeyCheck(win)
 	end
 	show()
 	if touchOnly then
@@ -4398,6 +4465,7 @@ function Container:AddKeybind(o)
 				end
 				show()
 				X.drawBinds()
+				X.queueKeyCheck(win)
 			end
 			return
 		end
@@ -4419,6 +4487,14 @@ function Container:AddKeybind(o)
 	end)
 	table.insert(X.binds, {
 		Window = win,
+		IsMenu = o.IsMenuKey == true,
+		Used = function()
+			-- "Always" never reads the key
+			return mode ~= "Always" and key or nil
+		end,
+		Mark = function(on)
+			warning.Visible = on
+		end,
 		Name = o.Name or "Keybind",
 		Active = function()
 			return state
@@ -4468,6 +4544,7 @@ function Container:AddKeybind(o)
 		key = k
 		show()
 		X.drawBinds()
+		X.queueKeyCheck(win)
 	end
 	function obj:Get()
 		return key
@@ -4487,7 +4564,44 @@ function Container:AddKeybind(o)
 		safe(o.OnChange, k)
 	end
 	X.option(self, o, "keybind", obj)
+	X.queueKeyCheck(win)
 	return obj
+end
+
+-- marks the rows and warns once for each new clash; waits for changes to settle
+function X.queueKeyCheck(win)
+	win._keyToken = (win._keyToken or 0) + 1
+	local mine = win._keyToken
+	task.delay(0.6, function()
+		if win._keyToken ~= mine or not (win.Gui and win.Gui.Parent) then
+			return
+		end
+		local conflicts, binds = win:GetKeyConflicts()
+		local marked, fresh, warned = {}, {}, {}
+		for _, clash in ipairs(conflicts) do
+			for _, entry in ipairs(clash.Binds) do
+				marked[entry] = true
+			end
+			local sig = clash.Key.Name .. ":" .. table.concat(clash.Names, ",")
+			warned[sig] = true
+			if not (win._keyWarned and win._keyWarned[sig]) then
+				table.insert(fresh, clash.Key.Name .. ": " .. table.concat(clash.Names, " + "))
+			end
+		end
+		win._keyWarned = warned
+		for _, entry in ipairs(binds) do
+			entry.Mark(marked[entry] == true)
+		end
+		local keyboard = not TOUCH or UserInputService.KeyboardEnabled
+		if #fresh > 0 and win.KeyWarnings ~= false and keyboard then
+			Lib:Notify({
+				Title = "Same key twice",
+				Content = table.concat(fresh, "\n"),
+				Type = "Warning",
+				Duration = 6,
+			})
+		end
+	end)
 end
 
 function Container:AddColorPicker(o)
@@ -6691,6 +6805,7 @@ function Window:AddSettingsTab()
 	local menuKey
 	if UserInputService.KeyboardEnabled then
 		menuKey = ui:AddKeybind({
+			IsMenuKey = true,
 			NoSave = true,
 			Name = "Menu key",
 			Default = self.ToggleKey,
@@ -6955,6 +7070,7 @@ function Window:AddSettingsTab()
 		Default = self.WheelKey and self.WheelKey.Name or "Q",
 		Callback = function(v)
 			self.WheelKey = Enum.KeyCode[v]
+			X.queueKeyCheck(self)
 		end,
 	})
 
@@ -7751,6 +7867,7 @@ function Lib:CreateWindow(o)
 		win:SetCompact(true)
 	end
 	win.TourEnabled = o.Tour ~= false
+	win.KeyWarnings = o.KeyWarnings ~= false
 	if not o.Hidden then
 		task.delay(1.4, function()
 			win:_maybeTour()
@@ -9100,6 +9217,181 @@ function X.nearest()
 	return best
 end
 
+-- one list row per player: avatar, name and live distance
+function X.playerRows(win, tab, playerOf)
+	local live, clock = {}, 0
+	local function distance(entry)
+		local d = studsTo(entry.Player)
+		entry.Label.Text = d and string.format("%.0f studs", d) or "--"
+	end
+	win:_conn(RunService.Heartbeat, function(dt)
+		clock = clock + dt
+		if clock < 0.5 or not (win.Open and tab.Active) then
+			return
+		end
+		clock = 0
+		for i = #live, 1, -1 do
+			if live[i].Label.Parent and live[i].Label.Parent.Parent then
+				distance(live[i])
+			else
+				table.remove(live, i)
+			end
+		end
+	end)
+	return function(button, opt)
+		local player = playerOf(opt)
+		local face = new("ImageLabel", {
+			Name = "Face",
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 5, 0.5, 0),
+			Size = UDim2.fromOffset(24, 24),
+			BorderSizePixel = 0,
+			Visible = player ~= nil,
+			Parent = button,
+		}, { BackgroundColor3 = "SurfaceAlt" })
+		new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = face })
+		local name = label(button, plain(tostring(opt)), {
+			Position = UDim2.fromOffset(player and 36 or 8, 0),
+			Size = UDim2.new(1, player and -106 or -16, 1, 0),
+			TextSize = 12,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		if player then
+			local far = label(button, "", {
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.new(1, -6, 0, 0),
+				Size = UDim2.new(0, 62, 1, 0),
+				TextSize = 11,
+				TextXAlignment = Enum.TextXAlignment.Right,
+			}, "SubText")
+			local entry = { Player = player, Label = far }
+			table.insert(live, entry)
+			distance(entry)
+			if not Lib.Streamer then
+				task.spawn(function()
+					local ok, image = pcall(function()
+						return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
+					end)
+					if ok and face.Parent and not Lib.Streamer then
+						face.Image = image
+					end
+				end)
+			end
+		end
+		return function(color)
+			name.TextColor3 = color
+		end
+	end
+end
+
+-- o = { Name, Multi, Callback(player or {players}), Tooltip }
+function Container:AddPlayerDropdown(o)
+	o = o or {}
+	local multi = o.Multi == true
+	local win, tab = self.Window, self.Tab
+	local byLabel, chosen = {}, {} -- chosen survives renames and list rebuilds
+
+	local function labelOf(player)
+		if Lib.Streamer then
+			return Lib:Alias(player)
+		end
+		return player.DisplayName .. "  (@" .. player.Name .. ")"
+	end
+	local function options(leaving)
+		byLabel = {}
+		local list = {}
+		for _, player in ipairs(Players:GetPlayers()) do
+			if player ~= LocalPlayer and player ~= leaving then
+				local text = labelOf(player)
+				byLabel[text] = player
+				table.insert(list, text)
+			end
+		end
+		table.sort(list)
+		return list
+	end
+	local function picked()
+		if multi then
+			local t = {}
+			for player in pairs(chosen) do
+				table.insert(t, player)
+			end
+			return t
+		end
+		return next(chosen)
+	end
+
+	local first = options()
+	local picker = self:AddDropdown({
+		NoSave = true,
+		Name = o.Name or "Player",
+		Tooltip = o.Tooltip,
+		Multi = multi,
+		Search = true,
+		RowHeight = TOUCH and 40 or 32,
+		Row = X.playerRows(win, tab, function(text)
+			return byLabel[text]
+		end),
+		Options = first,
+		Callback = function(v)
+			table.clear(chosen)
+			if multi then
+				for _, text in ipairs(v) do
+					if byLabel[text] then
+						chosen[byLabel[text]] = true
+					end
+				end
+			elseif byLabel[v] then
+				chosen[byLabel[v]] = true
+			end
+			safe(o.Callback, picked())
+		end,
+	})
+
+	local function rebuild(leaving)
+		picker:Refresh(options(leaving))
+		local texts = {}
+		for player in pairs(chosen) do
+			table.insert(texts, labelOf(player))
+		end
+		if multi then
+			picker:Set(texts, true)
+		else
+			picker:Set(texts[1], true)
+		end
+	end
+	win:_conn(Players.PlayerAdded, function()
+		rebuild()
+	end)
+	win:_conn(Players.PlayerRemoving, function(player)
+		local had = chosen[player]
+		chosen[player] = nil
+		rebuild(player)
+		if had then
+			safe(o.Callback, picked())
+		end
+	end)
+	X.onStream(self.Frame, function()
+		rebuild()
+	end)
+
+	local obj = {}
+	function obj:Get()
+		return picked()
+	end
+	function obj:Set(v, silent)
+		table.clear(chosen)
+		for _, player in ipairs(multi and (v or {}) or { v }) do
+			chosen[player] = true
+		end
+		rebuild()
+		if not silent then
+			safe(o.Callback, picked())
+		end
+	end
+	return obj
+end
+
 -- 3D preview that follows the selected player, with a list to choose from.
 -- o = { Height, Callback(player), Auto = true (start on "Auto (nearest)") }
 function Container:AddPlayerPreview(o)
@@ -9133,10 +9425,16 @@ function Container:AddPlayerPreview(o)
 
 	local view = self:AddAvatar({ Height = o.Height or 240, UseCharacter = true, AutoRotate = o.AutoRotate })
 	local info = self:AddLabel("")
+	local first = options()
 	picker = self:AddDropdown({
 		NoSave = true,
 		Name = "Player",
-		Options = options(),
+		Search = true,
+		RowHeight = TOUCH and 40 or 32,
+		Row = X.playerRows(win, tab, function(text)
+			return byLabel[text]
+		end),
+		Options = first,
 		Default = auto and AUTO or nil,
 		Callback = function(v)
 			auto = v == AUTO
@@ -9927,6 +10225,7 @@ end
 function Window:SetQuickWheel(on, key)
 	self.WheelEnabled = on == true
 	self.WheelKey = key or self.WheelKey or Enum.KeyCode.Q
+	X.queueKeyCheck(self)
 	if not self.WheelEnabled then
 		self:CloseWheel(false)
 	end
@@ -10218,6 +10517,46 @@ function Window:StartTour()
 	end)
 	tour.Next()
 	return tour
+end
+
+-- every key shared by two or more shortcuts of this window:
+--   { { Key = Enum.KeyCode.Q, Names = { "Quick wheel", "Fly" } }, ... }
+function Window:GetKeyConflicts()
+	local byKey, order, mine = {}, {}, {}
+	local function add(key, name, entry)
+		if not key then
+			return
+		end
+		if not byKey[key] then
+			byKey[key] = { Key = key, Names = {}, Binds = {} }
+			table.insert(order, key)
+		end
+		table.insert(byKey[key].Names, name)
+		if entry then
+			table.insert(byKey[key].Binds, entry)
+		end
+	end
+	local hasMenu = false
+	for _, entry in ipairs(X.binds) do
+		if entry.Window == self then
+			table.insert(mine, entry)
+			hasMenu = hasMenu or entry.IsMenu
+			add(entry.Used(), plain(entry.Name), entry)
+		end
+	end
+	if not hasMenu then
+		add(self.ToggleKey, "Menu key")
+	end
+	if self.WheelEnabled then
+		add(self.WheelKey, "Quick wheel")
+	end
+	local list = {}
+	for _, key in ipairs(order) do
+		if #byKey[key].Names > 1 then
+			table.insert(list, byKey[key])
+		end
+	end
+	return list, mine
 end
 
 -- colored text for any name, label or notification.

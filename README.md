@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-3.17.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.19.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -393,3 +393,19 @@ Moving, Rainbow) stays. Call `SetGradient` after `SetTheme` to override.
 ```lua
 ZenWare:SetTheme("Sakura") -- pink and white, blossoms and falling petals
 ```
+
+## Player list with search
+
+```lua
+local who = Section:AddPlayerDropdown({ Name = "Target", Callback = function(player) end })
+local many = Section:AddPlayerDropdown({ Name = "Whitelist", Multi = true, Callback = function(players) end })
+who:Get()  -- Player or nil (a table when Multi)
+```
+
+Type to filter; each row shows avatar, name and live distance. Any dropdown accepts `Search = true`.
+
+## Repeated key warning
+
+When two shortcuts use the same key (keybinds, menu key, quick wheel key) the rows get a
+dot and one notification lists them. Turn the notification off with
+`CreateWindow({ KeyWarnings = false })`, or read them with `Window:GetKeyConflicts()`.
