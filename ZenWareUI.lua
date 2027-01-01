@@ -34,7 +34,7 @@ local FONT_BOLD = Enum.Font.BuilderSansBold
 -- extras: effects, tooltips, keybind list, configs
 local X = { binds = {}, features = {}, hudRows = {}, hudCount = 0, hudStamp = 0, bubbles = {}, pins = {}, memory = {}, tipToken = 0 }
 local Lib = {
-	Version = "3.19.0",
+	Version = "3.20.0",
 	Flags = {},
 	Windows = {},
 	FPS = 60,
@@ -305,6 +305,18 @@ local function buildActive()
 	-- colors being edited and not yet saved as a theme
 	for k, v in pairs(Lib.Draft or {}) do
 		t[k] = v
+	end
+	-- low health: everything themed drifts to red (Window:SetDangerTheme)
+	local danger = Lib.Danger or 0
+	if danger > 0 then
+		local red = Color3.fromRGB(255, 58, 58)
+		local deep = Color3.fromRGB(96, 6, 10)
+		for key, amount in pairs({ Accent = 0.95, AccentDark = 0.85, Stroke = 0.8 }) do
+			t[key] = t[key]:Lerp(red, amount * danger)
+		end
+		for _, key in ipairs({ "Background", "Surface", "SurfaceAlt", "Hover" }) do
+			t[key] = t[key]:Lerp(deep, (t.IsLight and 0.12 or 0.45) * danger)
+		end
 	end
 	Lib.Active = t
 end
@@ -1264,6 +1276,9 @@ end
 
 function Lib:Notify(o)
 	o = o or {}
+	if X.island and X.island.Gui.Parent and Lib.IslandNotifications ~= false then
+		return X.islandNotify(o)
+	end
 	local holder = ensureHolder()
 	-- every type uses the menu's accent color; only the icon changes
 	local icon = o.Icon or ({ Success = "circle-check", Warning = "circle-alert", Error = "circle-x" })[o.Type] or "bell"
@@ -3869,6 +3884,12 @@ function Container:AddToggle(o)
 			if state then
 				X.wave(container.Window, mark)
 			end
+			if container.Window._pet then
+				container.Window._pet.React(state)
+			end
+			if state and o.HUD ~= false then
+				X.flyToHud(container.Window, r, o.HudName or o.Name or "Toggle")
+			end
 			if o.HUD ~= false then
 				Lib:Island((o.Name or "Toggle") .. (state and "  ON" or "  OFF"))
 			end
@@ -6105,6 +6126,10 @@ end
 
 -- open: a gold line stretches sideways, then unrolls downward
 function Window:_unfold()
+	if self:_canShatter() then
+		return self:_shatter(true)
+	end
+	self:_clearShards()
 	self._anim = (self._anim or 0) + 1
 	local mine = self._anim
 	local main = self.Main
@@ -6124,6 +6149,10 @@ end
 
 -- close: rolls up to the line, then the line collapses
 function Window:_fold()
+	if self:_canShatter() then
+		return self:_shatter(false)
+	end
+	self:_clearShards()
 	self._anim = (self._anim or 0) + 1
 	local mine = self._anim
 	local main = self.Main
@@ -6155,6 +6184,9 @@ end
 
 function Window:Destroy()
 	self:EndTour()
+	self:SetDangerTheme(false)
+	self:SetMascot(false)
+	self:_clearShards()
 	X.hideTip()
 	self:CloseWheel(false)
 	self:ClosePopup()
@@ -6337,6 +6369,9 @@ function Window:_saveConfig(name)
 		autoLite = self.AutoLite ~= false,
 		wheel = self.WheelEnabled == true,
 		streamer = Lib.Streamer == true,
+		shatter = self.Shatter ~= false,
+		mascot = self._pet ~= nil,
+		danger = self.DangerTheme == true,
 		wheelKey = self.WheelKey and self.WheelKey.Name or "Q",
 		wheelPins = self.WheelPins or {},
 		layout = X.layout or {},
@@ -6507,6 +6542,15 @@ function Window:LoadConfig(name)
 		end
 		if type(ui.autoLite) == "boolean" then
 			self:SetAutoLite(ui.autoLite)
+		end
+		if type(ui.shatter) == "boolean" then
+			self.Shatter = ui.shatter
+		end
+		if type(ui.mascot) == "boolean" then
+			self:SetMascot(ui.mascot)
+		end
+		if type(ui.danger) == "boolean" then
+			self:SetDangerTheme(ui.danger)
 		end
 		if type(ui.streamer) == "boolean" then
 			Lib:SetStreamer(ui.streamer)
@@ -6745,13 +6789,14 @@ function Window:AddSettingsTab()
 		Options = Lib.ThemeOrder,
 		Default = Lib.CurrentTheme,
 		Callback = function(v)
-			Lib:SetTheme(v)
-			if X.onTheme then
-				X.onTheme()
-			end
-			if accentPicker then
-				accentPicker:Set(Lib:GetAccent(), true)
-			end
+			self:ThemeWave(v, function()
+				if X.onTheme then
+					X.onTheme()
+				end
+				if accentPicker then
+					accentPicker:Set(Lib:GetAccent(), true)
+				end
+			end)
 		end,
 	})
 	accentPicker = look:AddColorPicker({
@@ -7084,6 +7129,35 @@ function Window:AddSettingsTab()
 		end,
 	})
 	self._settingsTab = tab
+	local shatter = ui:AddToggle({
+		NoSave = true,
+		HUD = false,
+		Name = "Shatter open and close",
+		Default = self.Shatter ~= false,
+		Callback = function(v)
+			self.Shatter = v
+		end,
+	})
+	local mascot = ui:AddToggle({
+		NoSave = true,
+		HUD = false,
+		Name = "Mascot",
+		Tooltip = "A little sprout that walks on top of the menu. Tap it.",
+		Default = self._pet ~= nil,
+		Callback = function(v)
+			self:SetMascot(v)
+		end,
+	})
+	local danger = ui:AddToggle({
+		NoSave = true,
+		HUD = false,
+		Name = "Low health theme",
+		Tooltip = "The whole UI turns red and pulses when your health is low.",
+		Default = self.DangerTheme == true,
+		Callback = function(v)
+			self:SetDangerTheme(v)
+		end,
+	})
 	ui:AddButton({
 		Name = "Replay the tour",
 		Callback = function()
@@ -7237,6 +7311,9 @@ function Window:AddSettingsTab()
 		lite:Set(self.AutoLite ~= false, true)
 		wheelOn:Set(self.WheelEnabled == true, true)
 		streamer:Set(Lib.Streamer == true, true)
+		shatter:Set(self.Shatter ~= false, true)
+		mascot:Set(self._pet ~= nil, true)
+		danger:Set(self.DangerTheme == true, true)
 		wheelKey:Set(self.WheelKey and self.WheelKey.Name or "Q", true)
 		showLook()
 		compact:Set(self.Compact == true, true)
@@ -7868,6 +7945,19 @@ function Lib:CreateWindow(o)
 	end
 	win.TourEnabled = o.Tour ~= false
 	win.KeyWarnings = o.KeyWarnings ~= false
+	win.Shatter = o.Shatter ~= false
+	-- remembers where the last click or tap was, for the theme wave
+	win:_conn(UserInputService.InputBegan, function(input)
+		if isDown(input) then
+			win._lastPoint = input.Position
+		end
+	end)
+	if o.Mascot then
+		win:SetMascot(true)
+	end
+	if o.DangerTheme then
+		win:SetDangerTheme(true)
+	end
 	if not o.Hidden then
 		task.delay(1.4, function()
 			win:_maybeTour()
@@ -8351,7 +8441,7 @@ function Lib:SetIsland(on, title)
 		ClipsDescendants = true,
 		Parent = gui,
 	}, { BackgroundColor3 = "Background" })
-	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = pill })
+	new("UICorner", { CornerRadius = UDim.new(0, 17), Parent = pill })
 	stroke(pill, "Stroke")
 	local dot = new("Frame", {
 		Size = UDim2.fromOffset(7, 7),
@@ -8366,14 +8456,14 @@ function Lib:SetIsland(on, title)
 		TextSize = 13,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
-	X.island = { Gui = gui, Pill = pill, Text = text, Ticket = 0 }
+	X.island = { Gui = gui, Pill = pill, Text = text, Dot = dot, Ticket = 0, Queue = {} }
 	X.placeWidget("Island", pill)
 end
 
 -- grows the pill to show a message, then shrinks back
 function Lib:Island(message, duration)
 	local island = X.island
-	if not island or not island.Gui.Parent then
+	if not island or not island.Gui.Parent or island.Busy then
 		return
 	end
 	island.Ticket = island.Ticket + 1
@@ -8387,6 +8477,86 @@ function Lib:Island(message, duration)
 			tween(island.Pill, 0.3, { Size = UDim2.fromOffset(120, 26) })
 		end
 	end)
+end
+
+-- a notification grows out of the pill, one at a time
+function X.islandNotify(o)
+	local island = X.island
+	local item = { Options = o }
+	local function show()
+		local current = table.remove(island.Queue, 1)
+		if not current or not island.Pill.Parent then
+			island.Busy = nil
+			return
+		end
+		island.Busy = current
+		island.Ticket = island.Ticket + 1
+		local data = current.Options
+		local title = data.Title or "Notice"
+		local content = data.Content or ""
+		local area = island.Gui.AbsoluteSize.X
+		local width = area > 0 and math.min(310, area - 20) or 310
+		local textH = content ~= ""
+				and TextService:GetTextSize(plain(content), 15, FONT, Vector2.new(width - 58, 400)).Y
+			or 0
+		local height = math.max(48, 30 + textH + 10)
+		island.Text.Visible, island.Dot.Visible = false, false
+		local box = new("Frame", { Name = "Note", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = island.Pill })
+		local icon = data.Icon
+			or ({ Success = "circle-check", Warning = "circle-alert", Error = "circle-x" })[data.Type]
+			or "bell"
+		tinted(iconImage(box, icon, { Size = UDim2.fromOffset(20, 20), Position = UDim2.fromOffset(14, 14) }), "ImageColor3", "Accent")
+		label(box, title, {
+			Position = UDim2.fromOffset(44, content ~= "" and 7 or 15),
+			Size = UDim2.new(1, -54, 0, 18),
+			Font = FONT_BOLD,
+			TextSize = 14,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		label(box, content, {
+			Position = UDim2.fromOffset(44, 27),
+			Size = UDim2.fromOffset(width - 58, textH),
+			TextSize = 14,
+			TextWrapped = true,
+			TextYAlignment = Enum.TextYAlignment.Top,
+		}, "SubText")
+		tween(island.Pill, 0.4, { Size = UDim2.fromOffset(width, height) }, Enum.EasingStyle.Back)
+		local closed = false
+		function current.Finish()
+			if closed then
+				return
+			end
+			closed = true
+			tween(island.Pill, 0.25, { Size = UDim2.fromOffset(120, 26) })
+			task.delay(0.26, function()
+				box:Destroy()
+				if not island.Pill.Parent then
+					return
+				end
+				island.Text.Text = Lib.IslandTitle
+				island.Text.Visible, island.Dot.Visible = true, true
+				island.Busy = nil
+				show()
+			end)
+		end
+		local dur = data.Duration or 4
+		if dur > 0 then
+			task.delay(dur, current.Finish)
+		end
+	end
+	function item.Close()
+		local at = table.find(island.Queue, item)
+		if at then
+			table.remove(island.Queue, at)
+		elseif item.Finish then
+			item.Finish()
+		end
+	end
+	table.insert(island.Queue, item)
+	if not island.Busy then
+		show()
+	end
+	return item
 end
 
 ---------------------------------------------------------------------------
@@ -8630,9 +8800,13 @@ function Window:SaveTheme(name)
 	end
 	local base = Lib.Themes[Lib.CurrentTheme]
 	local theme = { Saved = true, Season = base.Season, Kitten = base.Kitten, Logo = base.Logo }
+	local danger = Lib.Danger
+	Lib.Danger = 0 -- never save the low health tint into a theme
+	buildActive()
 	for _, key in ipairs(X.colorKeys) do
 		theme[key] = Lib.Active[key]
 	end
+	Lib.Danger = danger
 	local used = Lib.Gradient or base.Gradient
 	theme.Gradient = used and { used[1], used[2] }
 	Lib:RegisterTheme(name, theme)
@@ -10557,6 +10731,402 @@ function Window:GetKeyConflicts()
 		end
 	end
 	return list, mine
+end
+
+---------------------------------------------------------------------------
+-- THEME WAVE: the new background spreads in a circle from the last click
+---------------------------------------------------------------------------
+function Window:ThemeWave(name, after)
+	local function commit()
+		Lib:SetTheme(name)
+		safe(after)
+	end
+	local theme = Lib.Themes[name]
+	local clip = self._clip
+	if not theme or name == Lib.CurrentTheme or not (self.Open and clip and clip.Parent)
+		or self._lite or self.Animations == false then
+		return commit()
+	end
+	if self._waveDisc then
+		self._waveDisc:Destroy()
+	end
+	local zoom = math.max(self.Scale.Scale, 0.1)
+	local point = self._lastPoint
+	local w, h = clip.AbsoluteSize.X / zoom, clip.AbsoluteSize.Y / zoom
+	local x, y = w / 2, h / 2
+	if point then
+		x = math.clamp((point.X - clip.AbsolutePosition.X) / zoom, 0, w)
+		y = math.clamp((point.Y - clip.AbsolutePosition.Y) / zoom, 0, h)
+	end
+	-- wide enough to reach the farthest corner
+	local reach = 2 * math.sqrt(math.max(x, w - x) ^ 2 + math.max(y, h - y) ^ 2) + 8
+	local disc = new("Frame", {
+		Name = "ThemeWave",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(x, y),
+		Size = UDim2.fromOffset(0, 0),
+		BackgroundColor3 = theme.Background,
+		BorderSizePixel = 0,
+		ZIndex = 45,
+		Parent = clip,
+	})
+	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = disc })
+	new("UIStroke", { Color = theme.Accent, Thickness = 4, Parent = disc })
+	self._waveDisc = disc
+	tween(disc, 0.42, { Size = UDim2.fromOffset(reach, reach) }, Enum.EasingStyle.Sine)
+	task.delay(0.42, function()
+		if self._waveDisc ~= disc then
+			return
+		end
+		commit()
+		tween(disc, 0.35, { BackgroundTransparency = 1 })
+		local ring = disc:FindFirstChildOfClass("UIStroke")
+		if ring then
+			tween(ring, 0.35, { Transparency = 1 })
+		end
+		task.delay(0.36, function()
+			disc:Destroy()
+		end)
+	end)
+end
+
+---------------------------------------------------------------------------
+-- FLY TO HUD: the name of a switched on feature lands on the active list
+---------------------------------------------------------------------------
+function X.flyToHud(win, row, name)
+	if not (win.Open and Lib.HUDVisible and X.hudRoot and X.hudRoot.Parent) or win._lite then
+		return
+	end
+	local from = row.AbsolutePosition
+	if row.AbsoluteSize.X <= 0 then
+		return
+	end
+	local gui = makeGui("Fly", 1600)
+	local width = TextService:GetTextSize(plain(name), 15, FONT_BOLD, Vector2.new(300, 100)).X + 26
+	local chip = new("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(from.X + width / 2, from.Y + row.AbsoluteSize.Y / 2),
+		Size = UDim2.fromOffset(width, 24),
+		Text = plain(name),
+		Font = FONT_BOLD,
+		TextSize = 13,
+		BorderSizePixel = 0,
+		Parent = gui,
+	}, { BackgroundColor3 = "Accent", TextColor3 = "OnAccent" })
+	new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = chip })
+	local scale = new("UIScale", { Parent = chip })
+	-- a small hop first, then the flight
+	tween(scale, 0.14, { Scale = 1.25 }, Enum.EasingStyle.Back)
+	task.delay(0.14, function()
+		if not (chip.Parent and X.hudRoot and X.hudRoot.Parent) then
+			gui:Destroy()
+			return
+		end
+		local to = X.hudRoot.AbsolutePosition
+		local half = math.max(X.hudRoot.AbsoluteSize.X / 2, 16)
+		tween(chip, 0.5, { Position = UDim2.fromOffset(to.X + half, to.Y + 16) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
+		tween(scale, 0.5, { Scale = 0.55 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		task.delay(0.52, function()
+			gui:Destroy()
+		end)
+	end)
+end
+
+---------------------------------------------------------------------------
+-- SHATTER: the menu breaks into pieces on close and rebuilds on open
+--   Window.Shatter = false  (or CreateWindow({ Shatter = false }))
+---------------------------------------------------------------------------
+function Window:_canShatter()
+	return self.Shatter ~= false and not self._lite and self.Animations ~= false
+end
+
+function Window:_clearShards()
+	if self._shards then
+		self._shards:Destroy()
+		self._shards = nil
+	end
+end
+
+function Window:_shatter(opening)
+	self:_clearShards()
+	self._anim = (self._anim or 0) + 1
+	local mine = self._anim
+	local main = self.Main
+	local full = self._fullSize()
+	main.Size = UDim2.fromOffset(full.X, full.Y)
+	self._edge(0)
+
+	local zoom = self._targetScale()
+	local screen = self.Gui.AbsoluteSize
+	local w, h = full.X * zoom, full.Y * zoom
+	local at, anchor = main.Position, main.AnchorPoint
+	local left = at.X.Scale * screen.X + at.X.Offset - anchor.X * w
+	local top = at.Y.Scale * screen.Y + at.Y.Offset - anchor.Y * h
+
+	local gui = makeGui("Shards", 101)
+	self._shards = gui
+	local random = Random.new()
+	local t = TH()
+	local cols, rows = TOUCH and 5 or 7, TOUCH and 4 or 5
+	local cw, ch = w / cols, h / rows
+	for cx = 0, cols - 1 do
+		for cy = 0, rows - 1 do
+			local home = UDim2.fromOffset(left + (cx + 0.5) * cw, top + (cy + 0.5) * ch)
+			-- pieces fly away from the middle of the window
+			local dx, dy = (cx + 0.5) / cols - 0.5, (cy + 0.5) / rows - 0.5
+			local away = UDim2.fromOffset(
+				left + (cx + 0.5) * cw + dx * random:NextNumber(160, 420),
+				top + (cy + 0.5) * ch + dy * random:NextNumber(140, 360) + random:NextNumber(-20, 90)
+			)
+			local turn = random:NextNumber(-110, 110)
+			local piece = new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = opening and away or home,
+				Size = UDim2.fromOffset(math.ceil(cw) + 1, math.ceil(ch) + 1),
+				Rotation = opening and turn or 0,
+				BackgroundColor3 = (cx + cy) % 3 == 0 and t.SurfaceAlt or ((cy == 0) and t.Surface or t.Background),
+				BackgroundTransparency = opening and 1 or 0,
+				BorderSizePixel = 0,
+				Parent = gui,
+			})
+			local edge = new("UIStroke", { Color = t.Accent, Thickness = 1, Transparency = opening and 1 or 0.3, Parent = piece })
+			local time = random:NextNumber(0.3, 0.42)
+			if opening then
+				tween(piece, time, { Position = home, Rotation = 0, BackgroundTransparency = 0 }, Enum.EasingStyle.Quint)
+				tween(edge, time, { Transparency = 0.5 })
+			else
+				tween(piece, time + 0.1, { Position = away, Rotation = turn, BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+				tween(edge, time + 0.1, { Transparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			end
+		end
+	end
+	main.Visible = false
+	task.delay(opening and 0.43 or 0.54, function()
+		if self._anim ~= mine or not main.Parent then
+			return
+		end
+		self:_clearShards()
+		if opening then
+			main.Visible = true
+			self._veil(self._clip, 0.3)
+		end
+	end)
+end
+
+---------------------------------------------------------------------------
+-- MASCOT: an original pixel sprout that walks on the top edge of the menu
+--   Window:SetMascot(true)
+---------------------------------------------------------------------------
+local PET = {
+	".....LL.....",
+	"....LLL.....",
+	".....S......",
+	"...BBBBBB...",
+	"..BBBBBBBB..",
+	".BBEBBBBEBB.",
+	".BBEBBBBEBB.",
+	".BCBBMMBBCB.",
+	"..BBBBBBBB..",
+}
+local PIXEL = 3
+
+function Window:SetMascot(on)
+	if not on then
+		local pet = self._pet
+		if pet then
+			self._pet = nil
+			pet.Conn:Disconnect()
+			pet.Frame:Destroy()
+		end
+		return
+	end
+	if self._pet then
+		return
+	end
+	local frame = new("TextButton", {
+		Name = "Mascot",
+		Text = "",
+		AutoButtonColor = false,
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.2, 0, 0, 0),
+		Size = UDim2.fromOffset(12 * PIXEL, 11 * PIXEL),
+		BackgroundTransparency = 1,
+		ZIndex = 46,
+		Parent = self.Main,
+	})
+	local eyes, feet = {}, { {}, {} }
+	local function pixel(x, y, token, color)
+		local f = new("Frame", {
+			Position = UDim2.fromOffset(x * PIXEL, y * PIXEL),
+			Size = UDim2.fromOffset(PIXEL, PIXEL),
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			ZIndex = 46,
+			Parent = frame,
+		}, token and { BackgroundColor3 = token } or nil)
+		return f
+	end
+	for y, line in ipairs(PET) do
+		for x = 1, #line do
+			local c = string.sub(line, x, x)
+			if c == "B" then
+				pixel(x - 1, y - 1, "Accent")
+			elseif c == "L" then
+				pixel(x - 1, y - 1, nil, rgb(112, 208, 110))
+			elseif c == "S" then
+				pixel(x - 1, y - 1, nil, rgb(70, 148, 74))
+			elseif c == "C" then
+				pixel(x - 1, y - 1, nil, rgb(255, 140, 150))
+			elseif c == "E" then
+				pixel(x - 1, y - 1, "Accent")
+				table.insert(eyes, { f = pixel(x - 1, y - 1, "OnAccent"), top = y == 6 })
+			elseif c == "M" then
+				pixel(x - 1, y - 1, "OnAccent")
+			end
+		end
+	end
+	for step, columns in ipairs({ { 2, 8 }, { 3, 7 } }) do
+		for _, x in ipairs(columns) do
+			table.insert(feet[step], pixel(x, 9, "AccentDark"))
+			table.insert(feet[step], pixel(x + 1, 9, "AccentDark"))
+		end
+	end
+	local zzz = label(frame, "", {
+		Position = UDim2.new(1, -4, 0, -10),
+		Size = UDim2.fromOffset(24, 14),
+		Font = FONT_BOLD,
+		TextSize = 12,
+		ZIndex = 46,
+	}, "SubText")
+
+	local random = Random.new()
+	local pet = { Frame = frame, X = 0.2, Target = 0.6, Idle = 0, Clock = 0, Jump = 0, State = "walk" }
+	self._pet = pet
+
+	-- on = happy jumps, off = a little one
+	function pet.React(on)
+		pet.Idle = 0
+		pet.Jump = on and 1.1 or 0.45
+		pet.High = on and 16 or 6
+	end
+	frame.Activated:Connect(function()
+		pet.React(true)
+	end)
+
+	local function step(dt)
+		if not self.Main.Visible then
+			return
+		end
+		dt = math.min(dt, 0.05)
+		pet.Clock = pet.Clock + dt
+		pet.Idle = pet.Idle + dt
+		local asleep = pet.Idle > 20 and pet.Jump <= 0
+		local moving = false
+		if not asleep and pet.Jump <= 0 then
+			local way = pet.Target - pet.X
+			if math.abs(way) < 0.01 then
+				if random:NextNumber(0, 1) < dt * 0.6 then
+					pet.Target = random:NextNumber(0.08, 0.92)
+				end
+			else
+				moving = true
+				pet.X = pet.X + math.sign(way) * math.min(math.abs(way), dt * 0.07)
+			end
+		end
+		local lift = 0
+		if pet.Jump > 0 then
+			pet.Jump = math.max(pet.Jump - dt, 0)
+			lift = math.abs(math.sin(pet.Jump * math.pi * 2.6)) * (pet.High or 10)
+		end
+		pet.State = asleep and "sleep" or (pet.Jump > 0 and "jump") or (moving and "walk") or "stand"
+		local breathe = asleep and math.floor(pet.Clock) % 2 or 0
+		frame.Position = UDim2.new(pet.X, 0, 0, breathe - math.floor(lift + 0.5) + 1)
+		local frameNow = moving and math.floor(pet.Clock * 6) % 2 + 1 or 1
+		for i, list in ipairs(feet) do
+			for _, f in ipairs(list) do
+				f.Visible = i == frameNow
+			end
+		end
+		local blink = asleep or pet.Clock % 4 < 0.14
+		for _, eye in ipairs(eyes) do
+			-- closed eyes keep only the lower pixel
+			eye.f.Visible = not (blink and eye.top)
+		end
+		zzz.Text = asleep and string.rep("z", math.floor(pet.Clock * 1.4) % 3 + 1) or ""
+	end
+	pet.Step = step
+	pet.Conn = RunService.RenderStepped:Connect(step)
+	-- any click or key wakes it up
+	self:_conn(UserInputService.InputBegan, function()
+		pet.Idle = 0
+	end)
+	step(0)
+end
+
+---------------------------------------------------------------------------
+-- LOW HEALTH THEME: the UI turns red and pulses below the threshold
+--   Window:SetDangerTheme(true, 0.35)
+---------------------------------------------------------------------------
+local function setDanger(level)
+	level = math.floor(level * 10 + 0.5) / 10 -- ten steps, repaint only on change
+	if level ~= (Lib.Danger or 0) then
+		Lib.Danger = level
+		buildActive()
+		refresh(false)
+	end
+end
+
+function Window:SetDangerTheme(on, threshold)
+	self.DangerTheme = on == true
+	self.DangerAt = threshold or self.DangerAt or 0.35
+	if not self.DangerTheme then
+		if self._dangerConn then
+			self._dangerConn:Disconnect()
+			self._dangerConn = nil
+		end
+		if self._dangerSheet then
+			self._dangerSheet:Destroy()
+			self._dangerSheet = nil
+		end
+		setDanger(0)
+		return
+	end
+	if self._dangerConn then
+		return
+	end
+	local sheet = new("Frame", {
+		Name = "Danger",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(255, 30, 40),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 44,
+		Parent = self.Main,
+	})
+	local rim = new("UIStroke", { Color = Color3.fromRGB(255, 50, 50), Thickness = 3, Transparency = 1, Parent = sheet })
+	self._dangerSheet = sheet
+	local clock, check, level = 0, 1, 0
+	self._dangerConn = RunService.Heartbeat:Connect(function(dt)
+		clock = clock + dt
+		check = check + dt
+		if check >= 0.2 then
+			check = 0
+			local character = LocalPlayer.Character
+			local hum = character and character:FindFirstChildOfClass("Humanoid")
+			level = 0
+			if hum and hum.MaxHealth > 0 then
+				local ratio = math.clamp(hum.Health / hum.MaxHealth, 0, 1)
+				if ratio < self.DangerAt then
+					level = math.clamp(0.4 + 0.6 * (1 - ratio / self.DangerAt), 0, 1)
+				end
+			end
+			setDanger(level)
+		end
+		-- the lower the health, the faster the beat
+		local beat = level > 0 and (0.5 + 0.5 * math.sin(clock * (4 + 6 * level))) or 0
+		sheet.BackgroundTransparency = 1 - 0.14 * level * beat
+		rim.Transparency = level > 0 and 0.75 - 0.6 * beat or 1
+	end)
 end
 
 -- colored text for any name, label or notification.

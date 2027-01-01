@@ -2,7 +2,7 @@
 
 UI library for Roblox (Luau), for PC and mobile.
 
-![version](https://img.shields.io/badge/version-3.19.0-ecc96e)
+![version](https://img.shields.io/badge/version-3.20.0-ecc96e)
 ![language](https://img.shields.io/badge/language-Luau-blue)
 ![license](https://img.shields.io/badge/license-free%20with%20credits-green)
 
@@ -409,3 +409,16 @@ Type to filter; each row shows avatar, name and live distance. Any dropdown acce
 When two shortcuts use the same key (keybinds, menu key, quick wheel key) the rows get a
 dot and one notification lists them. Turn the notification off with
 `CreateWindow({ KeyWarnings = false })`, or read them with `Window:GetKeyConflicts()`.
+
+## Effects in 3.20
+
+| Effect | Default | Control |
+| --- | --- | --- |
+| Theme wave from your click (Settings theme list) | on | `Window:ThemeWave("Sakura")` |
+| Enabled option flies to the active list | on | needs the HUD visible |
+| Shatter on close, rebuild on open | on | `CreateWindow({ Shatter = false })` |
+| Notifications grow out of the island | on while the island is on | `ZenWare.IslandNotifications = false` |
+| Sprout mascot on top of the menu | off | `Window:SetMascot(true)` |
+| Red pulsing UI on low health | off | `Window:SetDangerTheme(true, 0.35)` |
+
+Lite mode turns off the wave, the flight and the shatter.
